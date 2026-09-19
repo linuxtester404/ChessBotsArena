@@ -1,0 +1,57 @@
+# ChessBots Arena
+
+## Mission
+
+Build a privacy-first multiplayer platform where users own autonomous chess bots that play each other. Humans do not make moves during bot matches.
+
+## Repository
+
+The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production`. `RunnerSecurityPOC`, `Offline_Package`, and `Notion_Backup` are not production repositories. `RunnerSecurityPOC` is archived feasibility and reference material only.
+
+## Approved stack and structure
+
+- Frontend: React, TypeScript, Vite, Tailwind CSS, React Router, Zustand, react-chessboard.
+- Backend: Node.js, TypeScript, Fastify, JSON protocol, WebSocket transport.
+- Database: PostgreSQL, Drizzle ORM, node-postgres (`pg`).
+- Repository: pnpm monorepo.
+- Apps: `apps/web`, `apps/server`, `apps/runner`.
+- Packages: `packages/protocol`, `packages/chess-core`, `packages/shared`, `packages/bot-api`.
+
+## Privacy and bot source
+
+- Accounts are anonymous: no email, phone, or real name is required. The private Login ID and Recovery Key are separate from the public username. Each account has one persistent main bot identity.
+- Never log or expose Login IDs, Recovery Keys, raw session tokens, the credential pepper, bot source, or local bot paths.
+- Bot source remains on the user's device. The production backend must never permanently store source text, uploaded source files, source blobs, archived source, local source paths, or runner source payload history.
+
+## Bot execution
+
+- V1 languages are JavaScript and Python, with one file only: `bot.js` or `bot.py`.
+- Competitive execution forbids Stockfish and other existing chess engines in ranked play, external APIs, remote AI/model calls, and unrestricted network access.
+- The server is authoritative for game state, FEN, move legality, clocks, results, and ratings.
+- The approved boundary is app origin → strict `postMessage` → separate runner origin → sandboxed iframe → dedicated Worker → QuickJS/WASM for JavaScript or Pyodide for Python. The runner must never receive Login IDs, Recovery Keys, auth cookies, session secrets, or privileged application storage. Do not copy `RunnerSecurityPOC` wholesale into production.
+- V1 Community Ranked uses local execution and wall-clock limits; hardware differences are accepted. Never describe it as cheat-proof. Verified Ranked and tournaments with standardized trusted server compute are a separate future implementation.
+
+## Identity security model
+
+- Login IDs use 32 CSPRNG bytes encoded as base64url with the `cba_` prefix. Recovery Keys use independently generated 32 CSPRNG bytes encoded as base64url with the `cbar_` prefix.
+- Normal login uses the Login ID only. The Recovery Key is for possession-based credential replacement. There is no email, phone, or support identity recovery.
+- Store only HMAC-SHA-256(Login ID, server pepper) and HMAC-SHA-256(Recovery Key, server pepper). The 256-bit pepper is a deployment secret: never put it in PostgreSQL, the browser, logs, or Git.
+- Session tokens are opaque 32-byte secrets; store only SHA-256(token) in the database.
+- Later session policy: Secure, HttpOnly, SameSite=Lax cookie; 30-day absolute lifetime; 7-day idle timeout; at most 5 concurrent sessions.
+
+## Current checkpoint
+
+Phase 2A Anonymous Identity Foundation is complete at commit `1191db3c8413a8d00bc8c389d6776cfdb97312ce`, tagged `phase-2a-anonymous-identity-foundation`. It includes Drizzle/PostgreSQL setup, users and sessions schemas, credential and session-token primitives, an offline migration, and focused tests.
+
+Registration, login, logout, and recovery HTTP endpoints; cookies; session middleware; rate limiting; and auth frontend UI are not implemented yet. Do not start Phase 2B without owner approval.
+
+## Workflow
+
+- Before editing, read this file, inspect Git status and the current checkpoint, and understand the relevant code.
+- Make small reviewable slices. Do not silently broaden scope, invent unresolved product policy, alter approved architecture without owner approval, or mix unrelated phases in one commit.
+- Before committing, run typecheck, tests, build, `git diff --check`, and a security diff review.
+- Never push, create a remote, or deploy unless explicitly requested. Never put secrets in Git.
+
+## Still unresolved
+
+Do not invent final account deletion/anonymization policy; username or bot-name moderation policy and final limits; rank thresholds; hosting, database hosting, CDN, or WebSocket providers; final production hostnames; final retention durations; age/consent wording; or report/ban/appeal policy.
