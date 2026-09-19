@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getTableColumns } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
-import { sessions, users } from '../src/identity/schema'
+import { authRateLimits, pendingRegistrations, sessions, users } from '../src/identity/schema'
 
 // Schema-shape tests run entirely offline: they assert the approved Phase 2A
 // surface and the security-relevant prohibitions without any database.
@@ -111,5 +111,17 @@ describe('sessions schema shape (Phase 2A)', () => {
 
   it('revoked_at is nullable for lifecycle later', () => {
     expect(getTableColumns(sessions).revokedAt?.notNull).toBe(false)
+  })
+})
+
+describe('credentials-first registration schema (Phase 2B2A)', () => {
+  it('keeps only digest and lifecycle concepts in pending registrations', () => {
+    expect(Object.keys(getTableColumns(pendingRegistrations)).sort()).toEqual([
+      'id', 'loginIdDigest', 'recoveryKeyDigest', 'continuationTokenDigest', 'credentialsAcknowledgedAt', 'expiresAt', 'createdAt',
+    ].sort())
+  })
+
+  it('uses only a scoped privacy-preserving key and rolling window for auth rate limits', () => {
+    expect(Object.keys(getTableColumns(authRateLimits)).sort()).toEqual(['scope', 'keyDigest', 'windowStartedAt', 'count', 'updatedAt'].sort())
   })
 })

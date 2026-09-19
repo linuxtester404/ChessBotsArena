@@ -1,4 +1,4 @@
-import { index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
 // Approved (2026-09-19) identity schema.
 //
@@ -57,4 +57,35 @@ export const sessions = pgTable(
     uniqueIndex('sessions_token_digest_idx').on(table.tokenDigest),
     index('sessions_user_id_idx').on(table.userId),
   ],
+)
+
+/** Credentials-first registration bridge. It never holds raw credentials. */
+export const pendingRegistrations = pgTable(
+  'pending_registrations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    loginIdDigest: text('login_id_digest').notNull(),
+    recoveryKeyDigest: text('recovery_key_digest').notNull(),
+    continuationTokenDigest: text('continuation_token_digest').notNull(),
+    credentialsAcknowledgedAt: timestamp('credentials_acknowledged_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('pending_registrations_continuation_token_digest_idx').on(table.continuationTokenDigest),
+    index('pending_registrations_expires_at_idx').on(table.expiresAt),
+  ],
+)
+
+/** One rolling window per scope and privacy-preserving key digest. */
+export const authRateLimits = pgTable(
+  'auth_rate_limits',
+  {
+    scope: text('scope').notNull(),
+    keyDigest: text('key_digest').notNull(),
+    windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+    count: integer('count').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.scope, table.keyDigest], name: 'auth_rate_limits_scope_key_digest_pk' })],
 )

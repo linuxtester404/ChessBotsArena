@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { digestCredential, digestSessionToken } from '../src/identity/credentials'
+import { digestCredential, digestSessionToken, generateLoginId, generateRecoveryKey, generateSessionToken } from '../src/identity/credentials'
 import { AuthenticationError, createIdentityService } from '../src/identity/service'
 import type {
   IdentitySession, IdentityStore, IdentityTransaction, IdentityUser,
@@ -93,13 +93,27 @@ function fixture() {
   const store = new MemoryStore()
   let now = new Date('2026-09-19T12:00:00Z')
   const service = createIdentityService(store, { pepper, now: () => new Date(now) })
-  const register = () => service.register({ username: 'KALI', botName: 'PHANTOM' })
+  // Phase 2B2A owns real registration. This fixture represents an account
+  // that has already completed that credentials-first flow.
+  const register = async () => {
+    const loginId = generateLoginId()
+    const recoveryKey = generateRecoveryKey()
+    const user = await store.createUser({
+      username: 'KALI', botName: 'PHANTOM', loginIdDigest: credentialDigest(loginId), recoveryKeyDigest: credentialDigest(recoveryKey),
+    })
+    const sessionToken = generateSessionToken()
+    await store.createSession({
+      userId: user.id, tokenDigest: tokenDigest(sessionToken), issuedAt: now, createdAt: now, lastSeenAt: now,
+      expiresAt: new Date(now.getTime() + 30 * 86400000), revokedAt: null,
+    })
+    return { user: { id: user.id, username: user.username, botName: user.botName }, loginId, recoveryKey, sessionToken }
+  }
   const advance = (milliseconds: number) => { now = new Date(now.getTime() + milliseconds) }
   return { store, service, register, advance, currentTime: () => now }
 }
 
 describe('Phase 2B1 identity service', () => {
-  it('registers independent credentials as digests and issues the first session atomically', async () => {
+  it('uses a completed credentials-first registration fixture with only digests persisted', async () => {
     const { store, register } = fixture()
     const result = await register()
     expect(result.loginId).toMatch(/^cba_[A-Za-z0-9_-]{43}$/)
@@ -115,14 +129,6 @@ describe('Phase 2B1 identity service', () => {
     expect(JSON.stringify({ users: store.users, sessions: store.sessions })).not.toContain(result.loginId)
     expect(JSON.stringify({ users: store.users, sessions: store.sessions })).not.toContain(result.recoveryKey)
     expect(JSON.stringify({ users: store.users, sessions: store.sessions })).not.toContain(result.sessionToken)
-  })
-
-  it('rolls back registration when initial session insertion fails', async () => {
-    const { store, register } = fixture()
-    store.failNextSessionInsert = true
-    await expect(register()).rejects.toThrow('test insert failure')
-    expect(store.users).toHaveLength(0)
-    expect(store.sessions).toHaveLength(0)
   })
 
   it('logs in with Login ID, creates a fresh session, and leaves credentials unchanged', async () => {

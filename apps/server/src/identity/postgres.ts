@@ -1,14 +1,14 @@
-import { and, asc, eq, gt, isNull } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
-import { sessions, users } from './schema'
-import type { IdentityQueries, IdentityStore, IdentityTransaction } from './store'
+import { authRateLimits, pendingRegistrations, sessions, users } from './schema'
+import type { IdentityQueries, IdentityStore, IdentityTransaction, RegistrationQueries, RegistrationStore, RegistrationTransaction } from './store'
 
 /** Constructing Pool is lazy; no connection is opened until a query runs. */
 export function createDatabase(connectionString: string) {
   if (!connectionString) throw new Error('DATABASE_URL is required')
   const pool = new Pool({ connectionString })
-  const db = drizzle(pool, { schema: { users, sessions } })
+  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, authRateLimits } })
   return { db, close: () => pool.end() }
 }
 
@@ -19,7 +19,7 @@ export function createDatabaseFromEnv() {
 }
 
 type Database = ReturnType<typeof createDatabase>['db']
-type Executor = Pick<Database, 'select' | 'insert' | 'update'>
+type Executor = Pick<Database, 'select' | 'insert' | 'update' | 'delete'>
 
 function queries(executor: Executor): IdentityQueries {
   return {
@@ -68,6 +68,42 @@ function queries(executor: Executor): IdentityQueries {
   }
 }
 
+function registrationQueries(executor: Executor): RegistrationQueries {
+  return {
+    async createPendingRegistration(registration) {
+      const [created] = await executor.insert(pendingRegistrations).values(registration).returning()
+      if (!created) throw new Error('Pending registration insert returned no row')
+      return created
+    },
+    async findPendingByContinuationDigest(digest) {
+      const [pending] = await executor.select().from(pendingRegistrations)
+        .where(eq(pendingRegistrations.continuationTokenDigest, digest)).limit(1)
+      return pending ?? null
+    },
+    async acknowledgePendingRegistration(id, now) {
+      await executor.update(pendingRegistrations).set({ credentialsAcknowledgedAt: now })
+        .where(and(eq(pendingRegistrations.id, id), isNull(pendingRegistrations.credentialsAcknowledgedAt)))
+    },
+    async deleteExpiredPendingRegistrations(now) {
+      await executor.delete(pendingRegistrations).where(lt(pendingRegistrations.expiresAt, now))
+    },
+    async consumeRegistrationRateLimit(keyDigest, now) {
+      const windowStart = new Date(now.getTime() - 60 * 60 * 1000)
+      const [row] = await executor.insert(authRateLimits).values({
+        scope: 'registration_start', keyDigest, windowStartedAt: now, count: 1, updatedAt: now,
+      }).onConflictDoUpdate({
+        target: [authRateLimits.scope, authRateLimits.keyDigest],
+        set: {
+          windowStartedAt: sql`case when ${authRateLimits.windowStartedAt} <= ${windowStart} then ${now} else ${authRateLimits.windowStartedAt} end`,
+          count: sql`case when ${authRateLimits.windowStartedAt} <= ${windowStart} then 1 else ${authRateLimits.count} + 1 end`,
+          updatedAt: now,
+        },
+      }).returning()
+      return (row?.count ?? 6) <= 5
+    },
+  }
+}
+
 export function createPostgresIdentityStore(db: Database): IdentityStore {
   return {
     ...queries(db),
@@ -81,6 +117,33 @@ export function createPostgresIdentityStore(db: Database): IdentityStore {
         },
       }
       return work(identityTx)
+    }),
+  }
+}
+
+export function createPostgresRegistrationStore(db: Database): RegistrationStore {
+  return {
+    ...queries(db),
+    ...registrationQueries(db),
+    transaction: (work) => db.transaction(async (tx) => {
+      const identityQueries = queries(tx)
+      const pendingQueries = registrationQueries(tx)
+      const registrationTx: RegistrationTransaction = {
+        ...identityQueries,
+        ...pendingQueries,
+        async lockUser(userId) {
+          const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update')
+          return user ?? null
+        },
+        async lockPendingRegistration(id) {
+          const [pending] = await tx.select().from(pendingRegistrations).where(eq(pendingRegistrations.id, id)).for('update')
+          return pending ?? null
+        },
+        async deletePendingRegistration(id) {
+          await tx.delete(pendingRegistrations).where(eq(pendingRegistrations.id, id))
+        },
+      }
+      return work(registrationTx)
     }),
   }
 }

@@ -38,6 +38,7 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 - Store only HMAC-SHA-256(Login ID, server pepper) and HMAC-SHA-256(Recovery Key, server pepper). The 256-bit pepper is a deployment secret: never put it in PostgreSQL, the browser, logs, or Git.
 - Session tokens are opaque 32-byte secrets; store only SHA-256(token) in the database.
 - Later session policy: Secure, HttpOnly, SameSite=Lax cookie; 30-day absolute lifetime; 7-day idle timeout; at most 5 concurrent sessions. When a successful login would create a sixth active session, revoke the oldest active session by `issued_at` and allow the new session.
+- Registration is credentials-first: generate credentials, show them once, require explicit save acknowledgement, then collect username and bot name before creating the permanent account and first session. No permanent user exists before acknowledgement and completion. Pending registrations use a configurable 30-minute technical security default, not permanent product policy.
 
 ## Current checkpoint
 

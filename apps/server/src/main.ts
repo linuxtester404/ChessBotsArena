@@ -1,12 +1,10 @@
-import Fastify from 'fastify'
+import { createApp } from './app'
+import { createDatabaseFromEnv, createPostgresRegistrationStore } from './identity/postgres'
+import { createRegistrationService } from './identity/registration'
 
-const app = Fastify({
-  logger: true,
-})
-
-app.get('/health', async () => {
-  return { status: 'ok' }
-})
+const database = createDatabaseFromEnv()
+const registration = createRegistrationService(createPostgresRegistrationStore(database.db))
+const app = createApp({ appOrigin: process.env.CBA_APP_ORIGIN ?? '', registration })
 
 const port = Number(process.env.PORT ?? 3000)
 const host = process.env.HOST ?? '127.0.0.1'

@@ -69,18 +69,6 @@ export function createIdentityService(
   }
 
   return {
-    async register(input: { username: string; botName: string }) {
-      const loginId = generateLoginId()
-      const recoveryKey = generateRecoveryKey()
-      const loginIdDigest = credentialDigest(loginId)
-      const recoveryKeyDigest = credentialDigest(recoveryKey)
-      return store.transaction(async (tx) => {
-        const user = await tx.createUser({ username: input.username, botName: input.botName, loginIdDigest, recoveryKeyDigest })
-        const sessionToken = await issueSession(tx, user.id, currentTime())
-        return { user: publicIdentity(user), loginId, recoveryKey, sessionToken }
-      })
-    },
-
     async login(loginId: string) {
       const digest = credentialDigest(loginId)
       const candidate = await store.findUserByLoginDigest(digest)

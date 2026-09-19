@@ -75,3 +75,13 @@ export function verifyCredential(presentedSecret: string, storedDigestBase64url:
 export function digestSessionToken(token: string): Buffer {
   return createHash('sha256').update(token, 'utf8').digest()
 }
+
+/** Temporary registration continuation secret; separate from every credential. */
+export function generateContinuationToken(): string {
+  return randomSecret()
+}
+
+export function digestRateLimitIp(ip: string, pepper: Buffer = getPepper()): string {
+  const rateLimitKey = createHmac('sha256', pepper).update('chessbots-arena:rate-limit:v1').digest()
+  return createHmac('sha256', rateLimitKey).update(ip, 'utf8').digest('base64url')
+}
