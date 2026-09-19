@@ -1,0 +1,7 @@
+{
+  "name": "@chessbots-arena/runner",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Browser runner shell. Production runner integration (QuickJS/WASM, Pyodide, sandboxed iframe, dedicated Workers) comes in a later phase.",
+  "private_scripts_note": "No build/dev scripts yet: nothing is implemented."
+}
