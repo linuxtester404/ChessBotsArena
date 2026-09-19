@@ -1,8 +1,6 @@
 import {
   digestCredential,
   digestSessionToken,
-  generateLoginId,
-  generateRecoveryKey,
   generateSessionToken,
   getPepper,
   verifyCredential,
@@ -122,23 +120,5 @@ export function createIdentityService(
       })
     },
 
-    async recover(recoveryKey: string) {
-      const digest = credentialDigest(recoveryKey)
-      const candidate = await store.findUserByRecoveryDigest(digest)
-      if (!usable(candidate)) throw new AuthenticationError()
-
-      return store.transaction(async (tx) => {
-        const user = await tx.lockUser(candidate.id)
-        if (!usable(user) || !verifyCredential(recoveryKey, user.recoveryKeyDigest, pepper())) {
-          throw new AuthenticationError()
-        }
-        const loginId = generateLoginId()
-        const newRecoveryKey = generateRecoveryKey()
-        const now = currentTime()
-        await tx.replaceCredentialDigests(user.id, credentialDigest(loginId), credentialDigest(newRecoveryKey), now)
-        await tx.revokeAllSessions(user.id, now)
-        return { loginId, recoveryKey: newRecoveryKey }
-      })
-    },
   }
 }

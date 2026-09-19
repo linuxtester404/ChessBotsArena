@@ -1,10 +1,12 @@
 import cookie from '@fastify/cookie'
 import Fastify from 'fastify'
 import { PENDING_REGISTRATION_LIFETIME_MS, RegistrationError } from './identity/registration'
+import { PENDING_RECOVERY_LIFETIME_MS, RecoveryError } from './identity/recovery'
 import { AuthenticationError } from './identity/service'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
+const RECOVERY_COOKIE = '__Host-cba_recovery'
 const SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60
 
 export interface RegistrationHttpService {
@@ -18,12 +20,27 @@ export interface SessionHttpService {
   validateSession(sessionToken: string): Promise<{ id: string; username: string; botName: string } | null>
 }
 export interface LoginRateLimiter { allow(ip: string, loginId: string): Promise<boolean> }
+export interface RecoveryHttpService {
+  start(recoveryKey: string): Promise<{ loginId: string; recoveryKey: string; continuationToken: string; expiresAt: Date }>
+  confirm(continuationToken: string): Promise<void>
+}
+export interface RecoveryRateLimiter { allow(ip: string): Promise<boolean> }
 
-export function createApp(options: { appOrigin: string; registration: RegistrationHttpService; session?: SessionHttpService; loginRateLimiter?: LoginRateLimiter }) {
+export function createApp(options: {
+  appOrigin: string
+  registration: RegistrationHttpService
+  session?: SessionHttpService
+  loginRateLimiter?: LoginRateLimiter
+  recovery?: RecoveryHttpService
+  recoveryRateLimiter?: RecoveryRateLimiter
+}) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
   const app = Fastify({ logger: false, bodyLimit: 2048 })
   app.register(cookie)
-  app.setErrorHandler((_error, _request, reply) => {
+  app.setErrorHandler((error, _request, reply) => {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      return reply.headers({ 'cache-control': 'no-store' }).code(413).send({ error: 'payload_too_large' })
+    }
     reply.code(500).send({ error: 'registration_unavailable' })
   })
 
@@ -42,6 +59,7 @@ export function createApp(options: { appOrigin: string; registration: Registrati
     maxAge: SESSION_LIFETIME_SECONDS,
   }
   const clearSessionCookie = { secure: true, httpOnly: true, sameSite: 'lax' as const, path: '/' }
+  const recoveryCookie = { secure: true, httpOnly: true, sameSite: 'lax' as const, path: '/', maxAge: Math.floor(PENDING_RECOVERY_LIFETIME_MS / 1000) }
   const noStore = { 'cache-control': 'no-store' }
 
   app.get('/health', async () => ({ status: 'ok' }))
@@ -110,6 +128,42 @@ export function createApp(options: { appOrigin: string; registration: Registrati
     }
   })
 
+  app.post('/auth/recovery/start', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const body = request.body
+    if (!options.recovery || !options.recoveryRateLimiter || !isRecoveryBody(body)) {
+      return reply.code(401).send({ error: 'recovery_failed' })
+    }
+    const recoveryKey = body.recoveryKey.trim()
+    if (!recoveryKey) return reply.code(401).send({ error: 'recovery_failed' })
+    if (!await options.recoveryRateLimiter.allow(request.ip)) return reply.code(429).send({ error: 'too_many_requests' })
+    try {
+      const result = await options.recovery.start(recoveryKey)
+      reply.setCookie(RECOVERY_COOKIE, result.continuationToken, recoveryCookie)
+      return { loginId: result.loginId, recoveryKey: result.recoveryKey, expiresAt: result.expiresAt.toISOString() }
+    } catch (error) {
+      if (error instanceof AuthenticationError) return reply.code(401).send({ error: 'recovery_failed' })
+      throw error
+    }
+  })
+
+  app.post('/auth/recovery/confirm', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[RECOVERY_COOKIE]
+    if (!options.recovery || !token) return reply.code(401).send({ error: 'recovery_failed' })
+    try {
+      await options.recovery.confirm(token)
+      reply.clearCookie(RECOVERY_COOKIE, clearSessionCookie)
+      reply.clearCookie(SESSION_COOKIE, clearSessionCookie)
+      return { ok: true }
+    } catch (error) {
+      if (error instanceof RecoveryError) return reply.code(401).send({ error: 'recovery_failed' })
+      throw error
+    }
+  })
+
   app.post('/auth/logout', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
     reply.headers(noStore)
@@ -138,4 +192,8 @@ function isCompletionBody(body: unknown): body is { username: string; botName: s
 
 function isLoginBody(body: unknown): body is { loginId: string } {
   return typeof body === 'object' && body !== null && typeof (body as { loginId?: unknown }).loginId === 'string'
+}
+
+function isRecoveryBody(body: unknown): body is { recoveryKey: string } {
+  return typeof body === 'object' && body !== null && typeof (body as { recoveryKey?: unknown }).recoveryKey === 'string'
 }

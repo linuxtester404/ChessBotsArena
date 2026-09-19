@@ -1,14 +1,14 @@
 import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
-import { authRateLimits, pendingRegistrations, sessions, users } from './schema'
+import { authRateLimits, pendingRecoveries, pendingRegistrations, sessions, users } from './schema'
 import type { IdentityQueries, IdentityStore, IdentityTransaction, RegistrationQueries, RegistrationStore, RegistrationTransaction } from './store'
 
 /** Constructing Pool is lazy; no connection is opened until a query runs. */
 export function createDatabase(connectionString: string) {
   if (!connectionString) throw new Error('DATABASE_URL is required')
   const pool = new Pool({ connectionString })
-  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, authRateLimits } })
+  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, pendingRecoveries, authRateLimits } })
   return { db, close: () => pool.end() }
 }
 
@@ -101,6 +101,22 @@ function registrationQueries(executor: Executor): RegistrationQueries {
       }).returning()
       return (row?.count ?? limit + 1) <= limit
     },
+    async createPendingRecovery(recovery) {
+      const [created] = await executor.insert(pendingRecoveries).values(recovery).returning()
+      if (!created) throw new Error('Pending recovery insert returned no row')
+      return created
+    },
+    async findPendingRecoveryByContinuationDigest(digest) {
+      const [pending] = await executor.select().from(pendingRecoveries)
+        .where(eq(pendingRecoveries.continuationTokenDigest, digest)).limit(1)
+      return pending ?? null
+    },
+    async deletePendingRecoveryForUser(userId) {
+      await executor.delete(pendingRecoveries).where(eq(pendingRecoveries.userId, userId))
+    },
+    async deleteExpiredPendingRecoveries(now) {
+      await executor.delete(pendingRecoveries).where(lt(pendingRecoveries.expiresAt, now))
+    },
   }
 }
 
@@ -141,6 +157,13 @@ export function createPostgresRegistrationStore(db: Database): RegistrationStore
         },
         async deletePendingRegistration(id) {
           await tx.delete(pendingRegistrations).where(eq(pendingRegistrations.id, id))
+        },
+        async lockPendingRecovery(id) {
+          const [pending] = await tx.select().from(pendingRecoveries).where(eq(pendingRecoveries.id, id)).for('update')
+          return pending ?? null
+        },
+        async deletePendingRecovery(id) {
+          await tx.delete(pendingRecoveries).where(eq(pendingRecoveries.id, id))
         },
       }
       return work(registrationTx)

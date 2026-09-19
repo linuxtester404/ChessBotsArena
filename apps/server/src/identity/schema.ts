@@ -77,6 +77,25 @@ export const pendingRegistrations = pgTable(
   ],
 )
 
+/** Two-step recovery bridge. It stores only replacement and continuation digests. */
+export const pendingRecoveries = pgTable(
+  'pending_recoveries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    newLoginIdDigest: text('new_login_id_digest').notNull(),
+    newRecoveryKeyDigest: text('new_recovery_key_digest').notNull(),
+    continuationTokenDigest: text('continuation_token_digest').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('pending_recoveries_user_id_idx').on(table.userId),
+    uniqueIndex('pending_recoveries_continuation_token_digest_idx').on(table.continuationTokenDigest),
+    index('pending_recoveries_expires_at_idx').on(table.expiresAt),
+  ],
+)
+
 /** One rolling window per scope and privacy-preserving key digest. */
 export const authRateLimits = pgTable(
   'auth_rate_limits',

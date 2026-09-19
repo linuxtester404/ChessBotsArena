@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app'
 import { createRegistrationService } from '../src/identity/registration'
-import type { IdentitySession, IdentityUser, NewIdentitySession, NewIdentityUser, NewPendingRegistration, PendingRegistration, RegistrationStore, RegistrationTransaction } from '../src/identity/store'
+import type { IdentitySession, IdentityUser, NewIdentitySession, NewIdentityUser, NewPendingRecovery, NewPendingRegistration, PendingRecovery, PendingRegistration, RegistrationStore, RegistrationTransaction } from '../src/identity/store'
 
 const pepper = Buffer.alloc(32, 9)
 
@@ -9,6 +9,7 @@ class MemoryRegistrationStore implements RegistrationStore, RegistrationTransact
   users: IdentityUser[] = []
   sessions: IdentitySession[] = []
   pending: PendingRegistration[] = []
+  pendingRecoveries: PendingRecovery[] = []
   rateLimits: Array<{ keyDigest: string; windowStartedAt: Date; count: number }> = []
   failNextSessionInsert = false
   private id = 0
@@ -16,8 +17,8 @@ class MemoryRegistrationStore implements RegistrationStore, RegistrationTransact
   async transaction<T>(work: (tx: RegistrationTransaction) => Promise<T>): Promise<T> {
     const prior = this.queue; let release!: () => void
     this.queue = new Promise<void>((resolve) => { release = resolve }); await prior
-    const usersBefore = structuredClone(this.users); const sessionsBefore = structuredClone(this.sessions); const pendingBefore = structuredClone(this.pending)
-    try { return await work(this) } catch (error) { this.users = usersBefore; this.sessions = sessionsBefore; this.pending = pendingBefore; throw error } finally { release() }
+    const usersBefore = structuredClone(this.users); const sessionsBefore = structuredClone(this.sessions); const pendingBefore = structuredClone(this.pending); const recoveriesBefore = structuredClone(this.pendingRecoveries)
+    try { return await work(this) } catch (error) { this.users = usersBefore; this.sessions = sessionsBefore; this.pending = pendingBefore; this.pendingRecoveries = recoveriesBefore; throw error } finally { release() }
   }
   async createUser(input: NewIdentityUser) {
     if (this.users.some((user) => user.username === input.username)) {
@@ -48,6 +49,12 @@ class MemoryRegistrationStore implements RegistrationStore, RegistrationTransact
   async acknowledgePendingRegistration(id: string, now: Date) { const row = this.pending.find((item) => item.id === id); if (row && !row.credentialsAcknowledgedAt) row.credentialsAcknowledgedAt = now }
   async deletePendingRegistration(id: string) { this.pending = this.pending.filter((row) => row.id !== id) }
   async deleteExpiredPendingRegistrations(now: Date) { this.pending = this.pending.filter((row) => row.expiresAt >= now) }
+  async createPendingRecovery(input: NewPendingRecovery) { const row: PendingRecovery = { ...input, id: `r${++this.id}` }; this.pendingRecoveries.push(row); return row }
+  async findPendingRecoveryByContinuationDigest(digest: string) { return this.pendingRecoveries.find((row) => row.continuationTokenDigest === digest) ?? null }
+  async lockPendingRecovery(id: string) { return this.pendingRecoveries.find((row) => row.id === id) ?? null }
+  async deletePendingRecovery(id: string) { this.pendingRecoveries = this.pendingRecoveries.filter((row) => row.id !== id) }
+  async deletePendingRecoveryForUser(userId: string) { this.pendingRecoveries = this.pendingRecoveries.filter((row) => row.userId !== userId) }
+  async deleteExpiredPendingRecoveries(now: Date) { this.pendingRecoveries = this.pendingRecoveries.filter((row) => row.expiresAt >= now) }
   async consumeRateLimit(_scope: string, keyDigest: string, limit: number, windowMs: number, now: Date) {
     const row = this.rateLimits.find((item) => item.keyDigest === keyDigest)
     if (!row || now.getTime() - row.windowStartedAt.getTime() >= windowMs) {

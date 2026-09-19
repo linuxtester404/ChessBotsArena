@@ -232,65 +232,12 @@ describe('Phase 2B1 identity service', () => {
     await expect(service.logout('unknown-token')).resolves.toBeUndefined()
   })
 
-  it('rotates both credentials, revokes all sessions, and creates none during recovery', async () => {
-    const { store, service, register } = fixture()
-    const first = await register()
-    const login = await service.login(first.loginId)
-    const beforeCount = store.sessions.length
-    const replacement = await service.recover(first.recoveryKey)
-    expect(replacement.loginId).not.toBe(first.loginId)
-    expect(replacement.recoveryKey).not.toBe(first.recoveryKey)
-    expect(store.users[0]?.loginIdDigest).toBe(credentialDigest(replacement.loginId))
-    expect(store.users[0]?.recoveryKeyDigest).toBe(credentialDigest(replacement.recoveryKey))
-    expect(store.sessions).toHaveLength(beforeCount)
-    expect(store.sessions.every((session) => session.revokedAt !== null)).toBe(true)
-    expect(await service.validateSession(first.sessionToken)).toBeNull()
-    expect(await service.validateSession(login.sessionToken)).toBeNull()
-    await expect(service.login(first.loginId)).rejects.toThrow(AuthenticationError)
-    await expect(service.recover(first.recoveryKey)).rejects.toThrow(AuthenticationError)
-    await expect(service.login(replacement.loginId)).resolves.toHaveProperty('sessionToken')
-    const persisted = JSON.stringify({ users: store.users, sessions: store.sessions })
-    expect(persisted).not.toContain(replacement.loginId)
-    expect(persisted).not.toContain(replacement.recoveryKey)
-  })
-
-  it('rejects a stale concurrent recovery after the first recovery rotates credentials', async () => {
-    const { store, service, register } = fixture()
-    const first = await register()
-    const attempts = await Promise.allSettled([
-      service.recover(first.recoveryKey),
-      service.recover(first.recoveryKey),
-    ])
-    expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1)
-    expect(attempts.filter((attempt) => attempt.status === 'rejected')).toHaveLength(1)
-    const rejected = attempts.find((attempt) => attempt.status === 'rejected')
-    expect(rejected?.status === 'rejected' && rejected.reason).toBeInstanceOf(AuthenticationError)
-    expect(store.sessions).toHaveLength(1)
-    expect(store.sessions[0]?.revokedAt).not.toBeNull()
-  })
-
-  it('does not leave an old-Login-ID session valid when login races recovery', async () => {
-    const { store, service, register } = fixture()
-    const first = await register()
-    const results = await Promise.allSettled([
-      service.login(first.loginId),
-      service.recover(first.recoveryKey),
-    ])
-    expect(results[1]?.status).toBe('fulfilled')
-    // Login may acquire the row lock first, but recovery then revokes every
-    // session; if recovery acquires it first, the stale Login ID is rejected.
-    expect(store.sessions.every((session) => session.revokedAt !== null)).toBe(true)
-    await expect(service.login(first.loginId)).rejects.toThrow(AuthenticationError)
-    expect(await service.validateSession(first.sessionToken)).toBeNull()
-  })
-
   it('never includes supplied credentials or tokens in service errors', async () => {
     const { service } = fixture()
     const loginId = 'cba_supplied-private-login'
     const recoveryKey = 'cbar_supplied-private-recovery'
     for (const [secret, operation] of [
       [loginId, () => service.login(loginId)],
-      [recoveryKey, () => service.recover(recoveryKey)],
     ] as const) {
       await expect(operation()).rejects.toSatisfy((error: Error) =>
         error instanceof AuthenticationError && !error.message.includes(secret))

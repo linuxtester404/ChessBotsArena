@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getTableColumns } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
-import { authRateLimits, pendingRegistrations, sessions, users } from '../src/identity/schema'
+import { authRateLimits, pendingRecoveries, pendingRegistrations, sessions, users } from '../src/identity/schema'
 
 // Schema-shape tests run entirely offline: they assert the approved Phase 2A
 // surface and the security-relevant prohibitions without any database.
@@ -123,5 +123,18 @@ describe('credentials-first registration schema (Phase 2B2A)', () => {
 
   it('uses only a scoped privacy-preserving key and rolling window for auth rate limits', () => {
     expect(Object.keys(getTableColumns(authRateLimits)).sort()).toEqual(['scope', 'keyDigest', 'windowStartedAt', 'count', 'updatedAt'].sort())
+  })
+})
+
+describe('two-step recovery schema (Phase 2B2C)', () => {
+  it('stores only replacement and continuation digests for one pending recovery per user', () => {
+    expect(Object.keys(getTableColumns(pendingRecoveries)).sort()).toEqual([
+      'id', 'userId', 'newLoginIdDigest', 'newRecoveryKeyDigest', 'continuationTokenDigest', 'expiresAt', 'createdAt',
+    ].sort())
+    const names = indexNamesOf(pendingRecoveries)
+    expect(names).toContain('pending_recoveries_user_id_idx')
+    expect(names).toContain('pending_recoveries_continuation_token_digest_idx')
+    expect(Object.keys(getTableColumns(pendingRecoveries))).not.toContain('recoveryKey')
+    expect(Object.keys(getTableColumns(pendingRecoveries))).not.toContain('continuationToken')
   })
 })

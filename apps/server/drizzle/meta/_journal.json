@@ -15,6 +15,13 @@
       "when": 1789845496399,
       "tag": "0001_black_gressill",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1789850081666,
+      "tag": "0002_premium_masked_marvel",
+      "breakpoints": true
     }
   ]
 }
