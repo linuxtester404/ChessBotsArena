@@ -37,7 +37,7 @@ export function createRegistrationService(store: RegistrationStore, options: { n
   return {
     async start(ip: string) {
       const now = currentTime()
-      const allowed = await store.consumeRegistrationRateLimit(digestRateLimitIp(ip, pepper()), now)
+      const allowed = await store.consumeRateLimit('registration_start', digestRateLimitIp(ip, pepper()), REGISTRATION_RATE_LIMIT, REGISTRATION_RATE_WINDOW_MS, now)
       if (!allowed) return null
       await store.deleteExpiredPendingRegistrations(now)
       const loginId = generateLoginId()

@@ -43,7 +43,7 @@ export interface RegistrationQueries {
   findPendingByContinuationDigest(digest: string): Promise<PendingRegistration | null>
   acknowledgePendingRegistration(id: string, now: Date): Promise<void>
   deleteExpiredPendingRegistrations(now: Date): Promise<void>
-  consumeRegistrationRateLimit(keyDigest: string, now: Date): Promise<boolean>
+  consumeRateLimit(scope: string, keyDigest: string, limit: number, windowMs: number, now: Date): Promise<boolean>
 }
 
 export interface RegistrationTransaction extends IdentityTransaction, RegistrationQueries {

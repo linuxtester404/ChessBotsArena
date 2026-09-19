@@ -87,10 +87,10 @@ function registrationQueries(executor: Executor): RegistrationQueries {
     async deleteExpiredPendingRegistrations(now) {
       await executor.delete(pendingRegistrations).where(lt(pendingRegistrations.expiresAt, now))
     },
-    async consumeRegistrationRateLimit(keyDigest, now) {
-      const windowStart = new Date(now.getTime() - 60 * 60 * 1000)
+    async consumeRateLimit(scope, keyDigest, limit, windowMs, now) {
+      const windowStart = new Date(now.getTime() - windowMs)
       const [row] = await executor.insert(authRateLimits).values({
-        scope: 'registration_start', keyDigest, windowStartedAt: now, count: 1, updatedAt: now,
+        scope, keyDigest, windowStartedAt: now, count: 1, updatedAt: now,
       }).onConflictDoUpdate({
         target: [authRateLimits.scope, authRateLimits.keyDigest],
         set: {
@@ -99,7 +99,7 @@ function registrationQueries(executor: Executor): RegistrationQueries {
           updatedAt: now,
         },
       }).returning()
-      return (row?.count ?? 6) <= 5
+      return (row?.count ?? limit + 1) <= limit
     },
   }
 }

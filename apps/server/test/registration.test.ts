@@ -48,13 +48,13 @@ class MemoryRegistrationStore implements RegistrationStore, RegistrationTransact
   async acknowledgePendingRegistration(id: string, now: Date) { const row = this.pending.find((item) => item.id === id); if (row && !row.credentialsAcknowledgedAt) row.credentialsAcknowledgedAt = now }
   async deletePendingRegistration(id: string) { this.pending = this.pending.filter((row) => row.id !== id) }
   async deleteExpiredPendingRegistrations(now: Date) { this.pending = this.pending.filter((row) => row.expiresAt >= now) }
-  async consumeRegistrationRateLimit(keyDigest: string, now: Date) {
+  async consumeRateLimit(_scope: string, keyDigest: string, limit: number, windowMs: number, now: Date) {
     const row = this.rateLimits.find((item) => item.keyDigest === keyDigest)
-    if (!row || now.getTime() - row.windowStartedAt.getTime() >= 3600000) {
+    if (!row || now.getTime() - row.windowStartedAt.getTime() >= windowMs) {
       if (row) Object.assign(row, { windowStartedAt: now, count: 1 }); else this.rateLimits.push({ keyDigest, windowStartedAt: now, count: 1 })
       return true
     }
-    row.count++; return row.count <= 5
+    row.count++; return row.count <= limit
   }
 }
 
@@ -81,7 +81,7 @@ describe('credentials-first registration HTTP flow', () => {
     const { app, store } = fixture()
     const response = await app.inject({ method: 'POST', url: '/auth/register/start', headers: origin })
     const body = response.json() as { loginId: string; recoveryKey: string; continuationToken?: string }
-    expect(response.statusCode).toBe(200); expect(body.loginId).toMatch(/^cba_/); expect(body.recoveryKey).toMatch(/^cbar_/)
+    expect(response.statusCode).toBe(200); expect(response.headers['cache-control']).toBe('no-store'); expect(body.loginId).toMatch(/^cba_/); expect(body.recoveryKey).toMatch(/^cbar_/)
     expect(body.continuationToken).toBeUndefined(); expect(store.users).toHaveLength(0); expect(store.sessions).toHaveLength(0)
     const cookie = String(response.headers['set-cookie'])
     expect(cookie).toContain('__Host-cba_registration='); expect(cookie).toContain('HttpOnly'); expect(cookie).toContain('Secure'); expect(cookie).toContain('SameSite=Lax'); expect(cookie).toContain('Path=/'); expect(cookie).not.toContain('Domain=')

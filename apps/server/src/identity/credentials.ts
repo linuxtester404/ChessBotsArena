@@ -85,3 +85,8 @@ export function digestRateLimitIp(ip: string, pepper: Buffer = getPepper()): str
   const rateLimitKey = createHmac('sha256', pepper).update('chessbots-arena:rate-limit:v1').digest()
   return createHmac('sha256', rateLimitKey).update(ip, 'utf8').digest('base64url')
 }
+
+export function digestLoginRateLimitFingerprint(loginId: string, pepper: Buffer = getPepper()): string {
+  const rateLimitKey = createHmac('sha256', pepper).update('chessbots-arena:rate-limit:login-credential:v1').digest()
+  return createHmac('sha256', rateLimitKey).update(loginId, 'utf8').digest('base64url')
+}

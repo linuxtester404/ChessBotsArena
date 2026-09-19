@@ -1,6 +1,7 @@
 import cookie from '@fastify/cookie'
 import Fastify from 'fastify'
 import { PENDING_REGISTRATION_LIFETIME_MS, RegistrationError } from './identity/registration'
+import { AuthenticationError } from './identity/service'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -11,8 +12,14 @@ export interface RegistrationHttpService {
   acknowledge(continuationToken: string): Promise<void>
   complete(continuationToken: string, input: { username: string; botName: string }): Promise<{ user: { id: string; username: string; botName: string }; sessionToken: string }>
 }
+export interface SessionHttpService {
+  login(loginId: string): Promise<{ user: { id: string; username: string; botName: string }; sessionToken: string }>
+  logout(sessionToken: string): Promise<void>
+  validateSession(sessionToken: string): Promise<{ id: string; username: string; botName: string } | null>
+}
+export interface LoginRateLimiter { allow(ip: string, loginId: string): Promise<boolean> }
 
-export function createApp(options: { appOrigin: string; registration: RegistrationHttpService }) {
+export function createApp(options: { appOrigin: string; registration: RegistrationHttpService; session?: SessionHttpService; loginRateLimiter?: LoginRateLimiter }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
   const app = Fastify({ logger: false, bodyLimit: 2048 })
   app.register(cookie)
@@ -34,11 +41,14 @@ export function createApp(options: { appOrigin: string; registration: Registrati
     path: '/',
     maxAge: SESSION_LIFETIME_SECONDS,
   }
+  const clearSessionCookie = { secure: true, httpOnly: true, sameSite: 'lax' as const, path: '/' }
+  const noStore = { 'cache-control': 'no-store' }
 
   app.get('/health', async () => ({ status: 'ok' }))
 
   app.post('/auth/register/start', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
     const result = await options.registration.start(request.ip)
     if (result === null) return reply.code(429).send({ error: 'too_many_requests' })
     reply.setCookie(REGISTRATION_COOKIE, result.continuationToken, registrationCookie)
@@ -47,6 +57,7 @@ export function createApp(options: { appOrigin: string; registration: Registrati
 
   app.post('/auth/register/acknowledge', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
     const token = request.cookies[REGISTRATION_COOKIE]
     if (!token) return reply.code(400).send({ error: 'registration_unavailable' })
     try {
@@ -60,6 +71,7 @@ export function createApp(options: { appOrigin: string; registration: Registrati
 
   app.post('/auth/register/complete', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
     const token = request.cookies[REGISTRATION_COOKIE]
     const body = request.body
     if (!token || !isCompletionBody(body)) return reply.code(400).send({ error: 'registration_unavailable' })
@@ -80,6 +92,41 @@ export function createApp(options: { appOrigin: string; registration: Registrati
     }
   })
 
+  app.post('/auth/login', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const body = request.body
+    if (!options.session || !options.loginRateLimiter || !isLoginBody(body)) return reply.code(401).send({ error: 'authentication_failed' })
+    const loginId = body.loginId.trim()
+    if (!loginId) return reply.code(401).send({ error: 'authentication_failed' })
+    if (!await options.loginRateLimiter.allow(request.ip, loginId)) return reply.code(429).send({ error: 'too_many_requests' })
+    try {
+      const result = await options.session.login(loginId)
+      reply.setCookie(SESSION_COOKIE, result.sessionToken, sessionCookie)
+      return { user: result.user }
+    } catch (error) {
+      if (error instanceof AuthenticationError) return reply.code(401).send({ error: 'authentication_failed' })
+      throw error
+    }
+  })
+
+  app.post('/auth/logout', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    if (token && options.session) await options.session.logout(token)
+    reply.clearCookie(SESSION_COOKIE, clearSessionCookie)
+    return { ok: true }
+  })
+
+  app.get('/auth/me', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    return { user: { id: identity.id, username: identity.username, botName: identity.botName } }
+  })
+
   return app
 }
 
@@ -87,4 +134,8 @@ function isCompletionBody(body: unknown): body is { username: string; botName: s
   return typeof body === 'object' && body !== null &&
     typeof (body as { username?: unknown }).username === 'string' &&
     typeof (body as { botName?: unknown }).botName === 'string'
+}
+
+function isLoginBody(body: unknown): body is { loginId: string } {
+  return typeof body === 'object' && body !== null && typeof (body as { loginId?: unknown }).loginId === 'string'
 }
