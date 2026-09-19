@@ -37,7 +37,7 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 - Normal login uses the Login ID only. The Recovery Key is for possession-based credential replacement. There is no email, phone, or support identity recovery.
 - Store only HMAC-SHA-256(Login ID, server pepper) and HMAC-SHA-256(Recovery Key, server pepper). The 256-bit pepper is a deployment secret: never put it in PostgreSQL, the browser, logs, or Git.
 - Session tokens are opaque 32-byte secrets; store only SHA-256(token) in the database.
-- Later session policy: Secure, HttpOnly, SameSite=Lax cookie; 30-day absolute lifetime; 7-day idle timeout; at most 5 concurrent sessions.
+- Later session policy: Secure, HttpOnly, SameSite=Lax cookie; 30-day absolute lifetime; 7-day idle timeout; at most 5 concurrent sessions. When a successful login would create a sixth active session, revoke the oldest active session by `issued_at` and allow the new session.
 
 ## Current checkpoint
 
