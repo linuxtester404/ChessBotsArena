@@ -10,7 +10,7 @@ type Language = 'JavaScript' | 'Python'
 type LocalFile = { filename: string; language: Language; size: number }
 type Validation = { state: 'initial' | 'passed' | 'attention'; message: string }
 type Runtime = { state: 'initial' | 'running' | 'passed' | 'attention'; message: string; move?: string }
-const runtimeMessage: Record<string, string> = { 'syntax-error': 'Your bot contains a JavaScript syntax error.', 'missing-entrypoint': 'Your bot must export chooseMove(input).', 'runtime-error': 'Your bot stopped with a runtime error.', timeout: 'Your bot exceeded the local validation time limit.', 'invalid-output': 'Your bot returned an invalid move format.', 'move-not-in-legal-moves': 'Your bot returned a move that was not allowed by the validation position.', 'runner-error': 'Runtime validation could not be completed.' }
+const runtimeMessage: Record<string, string> = { 'syntax-error': 'Your bot contains a syntax error.', 'missing-entrypoint': 'Your bot is missing its required entrypoint.', 'runtime-error': 'Your bot stopped with a runtime error.', timeout: 'Your bot exceeded the local validation time limit.', 'invalid-output': 'Your bot returned an invalid move format.', 'move-not-in-legal-moves': 'Your bot returned a move that was not allowed by the validation position.', 'runtime-unavailable': 'The local runtime could not be initialized.', 'runner-error': 'Runtime validation could not be completed.' }
 
 function identifyLanguage(filename: string): Language | null {
   const lower = filename.toLowerCase()
@@ -106,7 +106,7 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
       fileRef.current = file
       setSelectedFile({ filename: file.name, language, size: file.size })
       setValidation({ state: 'passed', message: 'Local file checks passed.' })
-      setRuntime({ state: 'initial', message: language === 'Python' ? 'Python runtime validation is not available yet.' : 'Not run.' })
+      setRuntime({ state: 'initial', message: 'Runtime validation is available locally.' })
     } catch {
       if (version !== generation.current) return
       setSelectedFile(null)
@@ -116,14 +116,16 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
 
   const runRuntimeValidation = async () => {
     const file = fileRef.current
-    if (!file || selectedFile?.language !== 'JavaScript' || runningRef.current) return
+    if (!file || !selectedFile || runningRef.current) return
     const version = generation.current
     runningRef.current = true
     setRuntime({ state: 'running', message: 'Running' })
     try {
       const source = await file.text()
       if (version !== generation.current) return
-      const result = await bridgeRef.current?.run(source, LOCAL_RUNTIME_FIXTURE)
+      const result = selectedFile.language === 'Python'
+        ? await bridgeRef.current?.run(source, LOCAL_RUNTIME_FIXTURE, 'Python')
+        : await bridgeRef.current?.run(source, LOCAL_RUNTIME_FIXTURE)
       if (version !== generation.current) return
       if (!result) { setRuntime({ state: 'attention', message: 'Runtime validation could not be completed.' }); return }
       if (result.ok) { setRuntime({ state: 'passed', message: 'Runtime validation passed', move: `${result.move.from} → ${result.move.to}` }); return }
@@ -188,8 +190,9 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
             <h2 id="local-checks-title">{validation.state === 'passed' ? 'Passed' : validation.state === 'attention' ? 'Needs attention' : 'Waiting for a file'}</h2>
             <p className="validation-message" role="status" aria-live="polite">{validation.message}</p>
             <p className="panel-copy">These checks confirm only the selected file can be read, is nonempty, and is JavaScript or Python.</p>
-            {selectedFile?.language === 'JavaScript' && validation.state === 'passed' && <button type="button" className="action-button" onClick={runRuntimeValidation} disabled={runtime.state === 'running'}>{runtime.state === 'running' ? 'Running…' : 'Run Runtime Validation'}</button>}
-            {selectedFile && <p className="validation-message" role="status" aria-live="polite">{runtime.message}{runtime.move ? <><br />Returned move: {runtime.move}<br /><small>Your JavaScript bot executed successfully in the local isolated runner and returned a move accepted by the validation fixture. This does not yet make the bot competition-ready.</small></> : null}</p>}
+            {selectedFile && validation.state === 'passed' && <button type="button" className="action-button" onClick={runRuntimeValidation} disabled={runtime.state === 'running'}>{runtime.state === 'running' ? 'Running…' : 'Run Runtime Validation'}</button>}
+            {selectedFile && <p className="validation-message" role="status" aria-live="polite">{runtime.message}{runtime.move ? <><br />Returned move: {runtime.move}<br /><small>Your {selectedFile.language} bot executed successfully in the local isolated runner and returned a move accepted by the validation fixture. This does not yet make the bot competition-ready.</small></> : null}</p>}
+            <button type="button" className="action-button" onClick={() => navigate('/test-room')}>Open Test Room</button>
           </section>
 
           <section className="next-panel" aria-labelledby="what-next-title">

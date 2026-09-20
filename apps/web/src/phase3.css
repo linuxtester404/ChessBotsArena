@@ -1,0 +1,7 @@
+@media (max-width: 860px) {
+  .app-navigation { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+@media (max-width: 620px) {
+  .app-navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

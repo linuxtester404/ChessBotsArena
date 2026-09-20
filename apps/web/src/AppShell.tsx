@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router'
 import type { PublicIdentity } from './api'
+import './phase3.css'
 
 type AppShellProps = {
   user: PublicIdentity
@@ -11,6 +12,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
   const location = useLocation()
   const dashboardActive = location.pathname === '/dashboard'
   const myBotActive = location.pathname === '/my-bot'
+  const testRoomActive = location.pathname === '/test-room'
 
   return (
     <main className="app-shell">
@@ -20,6 +22,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
         <nav className="app-navigation" aria-label="Application navigation">
           <Link className={`nav-item${dashboardActive ? ' active' : ''}`} aria-current={dashboardActive ? 'page' : undefined} to="/dashboard"><span>◈</span>Dashboard</Link>
           <Link className={`nav-item${myBotActive ? ' active' : ''}`} aria-current={myBotActive ? 'page' : undefined} to="/my-bot"><span>♞</span>My Bot</Link>
+          <Link className={`nav-item${testRoomActive ? ' active' : ''}`} aria-current={testRoomActive ? 'page' : undefined} to="/test-room"><span>◇</span>Test Room</Link>
           <button className="nav-item" type="button" disabled aria-disabled="true"><span>◌</span>Matches</button>
           <button className="nav-item" type="button" disabled aria-disabled="true"><span>≋</span>Leaderboards</button>
           <button className="nav-item" type="button" disabled aria-disabled="true"><span>◇</span>Tournaments</button>

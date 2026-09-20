@@ -10,6 +10,7 @@ const pyodideDirectory = dirname(require.resolve('pyodide/package.json'))
 const pyodideAssets = ['pyodide.asm.js', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']
 
 export default defineConfig({
+  test: { testTimeout: 30_000, hookTimeout: 30_000 },
   worker: { format: 'es' },
   plugins: [{
     name: 'copy-local-pyodide-runtime',

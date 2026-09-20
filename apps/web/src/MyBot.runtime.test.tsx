@@ -34,19 +34,21 @@ it('requires explicit action, disables duplicate runs, and displays a bounded su
   expect(screen.getByText(/does not yet make the bot competition-ready/)).toBeTruthy()
   expect(screen.queryByText(source)).toBeNull()
 })
-it('keeps Python local-check-only', async () => {
+it('runs Python through the isolated runtime after an explicit click', async () => {
   page(); await select('bot.py')
-  expect(screen.getByText('Python runtime validation is not available yet.')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Run Runtime Validation' })).toBeNull()
-  expect(bridge.run).not.toHaveBeenCalled()
+  expect(screen.getByText('Runtime validation is available locally.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Run Runtime Validation' }))
+  expect(await screen.findByText(/Runtime validation passed/)).toBeTruthy()
+  expect(bridge.run).toHaveBeenCalledWith(source, LOCAL_RUNTIME_FIXTURE, 'Python')
 })
 it.each([
-  ['syntax-error', 'Your bot contains a JavaScript syntax error.'],
-  ['missing-entrypoint', 'Your bot must export chooseMove(input).'],
+  ['syntax-error', 'Your bot contains a syntax error.'],
+  ['missing-entrypoint', 'Your bot is missing its required entrypoint.'],
   ['runtime-error', 'Your bot stopped with a runtime error.'],
   ['timeout', 'Your bot exceeded the local validation time limit.'],
   ['invalid-output', 'Your bot returned an invalid move format.'],
   ['move-not-in-legal-moves', 'Your bot returned a move that was not allowed by the validation position.'],
+  ['runtime-unavailable', 'The local runtime could not be initialized.'],
   ['runner-error', 'Runtime validation could not be completed.'],
 ])('maps %s without rendering raw errors', async (code, text) => {
   bridge.run.mockResolvedValue({ type: 'js-bot-result', runId: 'test', ok: false, error: { code, message: 'PRIVATE stack C:/private/bot.js' } })
@@ -69,7 +71,7 @@ it('ignores late results after file changes', async () => {
   await select('other.py')
   await act(async () => finish(success))
   expect(screen.queryByText(/Runtime validation passed/)).toBeNull()
-  expect(screen.getByText('Python runtime validation is not available yet.')).toBeTruthy()
+  expect(screen.getByText('Runtime validation is available locally.')).toBeTruthy()
 })
 it('disposes the bridge on unmount and ignores a late runtime result', async () => {
   let finish!: (result: RunnerResult) => void

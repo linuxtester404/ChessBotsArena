@@ -4,6 +4,7 @@ import { ApiError, authApi, recoveryApi, registrationApi, type PublicIdentity, t
 import './dashboard.css'
 import { AppShell } from './AppShell'
 import { MyBot } from './MyBot'
+import { TestRoom } from './TestRoom'
 
 type Step = 1 | 2 | 3 | 4
 const stepNames = ['Credentials', 'Save', 'Identity', 'Complete']
@@ -55,5 +56,6 @@ function Dashboard({ user, logout }: { user: PublicIdentity; logout: () => Promi
 }
 function ProtectedDashboard({ user, logout }: { user: PublicIdentity | null; logout: () => Promise<void> }) { return user ? <Dashboard user={user} logout={logout} /> : <Navigate to="/login" replace /> }
 function ProtectedMyBot({ user, logout }: { user: PublicIdentity | null; logout: () => Promise<void> }) { return user ? <MyBot user={user} logout={logout} /> : <Navigate to="/login" replace /> }
-function AppRoutes() { const [user, setUser] = useState<PublicIdentity | null>(null); const [checking, setChecking] = useState(true); useEffect(() => { authApi.getCurrentUser().then(result => setUser(result.user)).catch(() => setUser(null)).finally(() => setChecking(false)) }, []); const logout = async () => { try { await authApi.logout() } finally { setUser(null) } }; if (checking) return <Shell><p className="loading" aria-live="polite">Checking your session…</p></Shell>; return <Routes><Route path="/" element={<Landing user={user} logout={logout} />} /><Route path="/register" element={<Register signedIn={setUser} />} /><Route path="/login" element={<Login signedIn={setUser} />} /><Route path="/recovery" element={<Recovery clearAuth={() => setUser(null)} />} /><Route path="/dashboard" element={<ProtectedDashboard user={user} logout={logout} />} /><Route path="/my-bot" element={<ProtectedMyBot user={user} logout={logout} />} /></Routes> }
+function ProtectedTestRoom({ user, logout }: { user: PublicIdentity | null; logout: () => Promise<void> }) { return user ? <TestRoom user={user} logout={logout} /> : <Navigate to="/login" replace /> }
+function AppRoutes() { const [user, setUser] = useState<PublicIdentity | null>(null); const [checking, setChecking] = useState(true); useEffect(() => { authApi.getCurrentUser().then(result => setUser(result.user)).catch(() => setUser(null)).finally(() => setChecking(false)) }, []); const logout = async () => { try { await authApi.logout() } finally { setUser(null) } }; if (checking) return <Shell><p className="loading" aria-live="polite">Checking your session…</p></Shell>; return <Routes><Route path="/" element={<Landing user={user} logout={logout} />} /><Route path="/register" element={<Register signedIn={setUser} />} /><Route path="/login" element={<Login signedIn={setUser} />} /><Route path="/recovery" element={<Recovery clearAuth={() => setUser(null)} />} /><Route path="/dashboard" element={<ProtectedDashboard user={user} logout={logout} />} /><Route path="/my-bot" element={<ProtectedMyBot user={user} logout={logout} />} /><Route path="/test-room" element={<ProtectedTestRoom user={user} logout={logout} />} /></Routes> }
 export default function App() { return <BrowserRouter><AppRoutes /></BrowserRouter> }

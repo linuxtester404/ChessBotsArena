@@ -18,6 +18,11 @@ no secrets, strict messages, and hard Worker termination. Real tests that
 create several fresh Pyodide runtimes may need a larger per-test Vitest
 timeout; never confuse that test allowance with the production bot timeout.
 
+For dual-runtime local test rooms, keep source component-local, run fixtures
+sequentially, allocate a fresh bridge/Worker/runtime for every fixture, and
+report only bounded fixture results. Keep test-room readiness ephemeral and
+label contract fixtures separately from server-authoritative chess legality.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

@@ -35,7 +35,7 @@ describe('Pyodide local executor', () => {
     expect(await errorCode(request(bot("return {'from': 'e2', 'to': 'e4', 'winner': 'white'}")))).toBe('invalid-output')
     expect(await errorCode(request(bot('return set()')))).toBe('invalid-output')
     expect(await errorCode(request('async def choose_move(input):\n    return {\'from\': \'e2\', \'to\': \'e4\'}'))).toBe('invalid-output')
-  }, 15_000)
+  }, 30_000)
   it('checks legalMoves membership and exact promotion', async () => {
     expect(await errorCode(request(bot("return {'from': 'd2', 'to': 'd4'}")))).toBe('move-not-in-legal-moves')
     expect(await errorCode(request(bot("return {'from': 'e7', 'to': 'e8', 'promotion': 'r'}")))).toBe('move-not-in-legal-moves')
