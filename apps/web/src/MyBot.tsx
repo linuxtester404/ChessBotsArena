@@ -132,9 +132,10 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
             <p className="eyebrow">WHAT HAPPENS NEXT</p>
             <h2 id="what-next-title">More checks will follow</h2>
             <ol>
-              <li><b>1</b><span>Runtime validation<small>Future phase</small></span></li>
-              <li><b>2</b><span>Test match<small>Future phase</small></span></li>
-              <li><b>3</b><span>Competitive eligibility<small>Future phase</small></span></li>
+              <li><b>1</b><span>Local file checks<small>Current phase</small></span></li>
+              <li><b>2</b><span>Bot API and runtime validation<small>Next phase</small></span></li>
+              <li><b>3</b><span>Test match<small>Future phase</small></span></li>
+              <li><b>4</b><span>Competitive eligibility<small>Future phase</small></span></li>
             </ol>
           </section>
         </section>
