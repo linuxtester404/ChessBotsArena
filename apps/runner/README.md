@@ -52,5 +52,21 @@ implemented in this phase. Source exists only transiently in caller memory,
 the Worker message, and the disposable QuickJS context. The runner does not
 persist or log source.
 
-My Bot is not connected to this package yet. Python, Pyodide, matchmaking,
-server execution, source upload, and ratings are outside this phase.
+## Browser integration
+
+My Bot loads this package in a hidden sandboxed iframe only when both origins
+are configured. Set `VITE_APP_ORIGIN` in the runner build to the exact app
+origin, and set `VITE_RUNNER_ORIGIN` in the web build to this runner's exact
+origin. The runner must use a separate hostname from the app: ports alone do
+not separate host-only authentication cookies. Missing, invalid, or same-host
+configuration fails closed before source is sent.
+
+The bridge accepts messages only from the configured runner origin and its own
+iframe, and sends requests only after an exact-origin `runner-ready` signal.
+The iframe retains `allow-scripts allow-same-origin` so the runner can use its
+own Worker and preserve exact-origin messaging; the enforced separate host
+keeps that sandbox combination from giving guest code application-origin
+privileges.
+
+Python, Pyodide, matchmaking, server execution, source upload, and ratings
+are outside this phase.

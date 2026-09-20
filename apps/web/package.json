@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@chessbots-arena/bot-api": "workspace:*",
     "react": "^19.2.0",
     "react-chessboard": "^5.7.0",
     "react-dom": "^19.2.0",
