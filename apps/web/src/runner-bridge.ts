@@ -78,7 +78,7 @@ export function createRunnerBridge() {
           if (!target) { finish(unavailable(runId)); return }
           active.sent = true
           clearTimeout(timer)
-          timer = setTimeout(() => finish(unavailable(runId)), 3_000)
+          timer = setTimeout(() => finish(unavailable(runId)), language === 'Python' ? 22_000 : 3_000)
           try { target.postMessage({ type: language === 'Python' ? 'run-python-bot' : 'run-js-bot', runId, source: sourceToSend, input: validated.value }, origin) }
           catch { finish(unavailable(runId)) }
           sourceToSend = null

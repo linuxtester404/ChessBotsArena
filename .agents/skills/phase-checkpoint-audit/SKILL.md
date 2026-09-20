@@ -23,6 +23,21 @@ sequentially, allocate a fresh bridge/Worker/runtime for every fixture, and
 report only bounded fixture results. Keep test-room readiness ephemeral and
 label contract fixtures separately from server-authoritative chess legality.
 
+For authoritative realtime matches, serialize every mutation per match and
+test simultaneous valid, invalid, duplicate, stale, and wrong-participant
+submissions. Account for clocks with an injectable monotonic clock; debit time
+before applying moves, and determine results only from server chess state.
+Every connection-state change that advances the server sequence invalidates
+old turn submissions. After reconnect, send the current state and issue a
+fresh turn request with the new sequence only to the current side, unless the
+match has completed. Reject proposals carrying the pre-reconnect sequence.
+Resync must never accept client FEN, clocks, result, or side to move. Keep
+realtime schemas strict and bounded, authenticate the cookie and exact origin,
+and carry only BotMove plus correlation fields from the local runner to server.
+Cancel local runs when a newer authoritative state arrives; never transmit bot
+source or credentials. Verify these invariants through domain, transport, and
+client regression tests before final validation.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

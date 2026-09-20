@@ -3,6 +3,8 @@ import Fastify from 'fastify'
 import { PENDING_REGISTRATION_LIFETIME_MS, RegistrationError } from './identity/registration'
 import { PENDING_RECOVERY_LIFETIME_MS, RecoveryError } from './identity/recovery'
 import { AuthenticationError } from './identity/service'
+import { MatchService } from './match/service'
+import { registerMatchRealtime } from './match/realtime'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -33,10 +35,12 @@ export function createApp(options: {
   loginRateLimiter?: LoginRateLimiter
   recovery?: RecoveryHttpService
   recoveryRateLimiter?: RecoveryRateLimiter
+  matches?: MatchService
 }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
   const app = Fastify({ logger: false, bodyLimit: 2048 })
   app.register(cookie)
+  if (options.matches) registerMatchRealtime(app, { appOrigin: options.appOrigin, session: options.session, matches: options.matches })
   app.setErrorHandler((error, _request, reply) => {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
       return reply.headers({ 'cache-control': 'no-store' }).code(413).send({ error: 'payload_too_large' })
@@ -180,6 +184,7 @@ export function createApp(options: {
     if (!identity) return reply.code(401).send({ error: 'unauthorized' })
     return { user: { id: identity.id, username: identity.username, botName: identity.botName } }
   })
+
 
   return app
 }

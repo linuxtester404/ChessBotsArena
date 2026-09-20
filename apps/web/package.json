@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@chessbots-arena/bot-api": "workspace:*",
+    "@chessbots-arena/protocol": "workspace:*",
     "react": "^19.2.0",
     "react-chessboard": "^5.7.0",
     "react-dom": "^19.2.0",
