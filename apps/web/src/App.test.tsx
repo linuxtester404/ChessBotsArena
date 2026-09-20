@@ -75,7 +75,7 @@ describe('login and authenticated state', () => {
     expect(JSON.parse(request.body as string)).toStrictEqual({ loginId: 'cba_private' })
     expect(window.location.pathname).toBe('/')
     expect(screen.queryByLabelText('Login ID')).toBeNull()
-    expect(screen.getByText('PHANTOM')).toBeTruthy()
+    expect(screen.getAllByText('PHANTOM').length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Logout' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /create your arena identity/i })).toBeNull()
     expect(screen.queryByRole('link', { name: /sign in with login id/i })).toBeNull()
@@ -179,7 +179,6 @@ describe('login and authenticated state', () => {
     expect(frontendSource).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/i)
     expect(frontendSource).not.toMatch(/console\.(log|info|warn|error)/)
     expect(frontendSource).not.toMatch(/URLSearchParams|location\.(search|hash)/)
-    expect(frontendSource).not.toMatch(/function\s+Dashboard\b/)
     expect(apiSource).toContain("export type PublicIdentity = { id: string; username: string; botName: string }")
   })
 })
@@ -324,5 +323,80 @@ describe('two-step recovery', () => {
     expect(await screen.findByText('KALI.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Logout' })).toBeTruthy()
     expect(screen.queryByText('cba_new_login')).toBeNull()
+  })
+})
+
+describe('authenticated dashboard', () => {
+  it('waits for bootstrap without exposing dashboard content', () => {
+    mockFetch(() => new Promise<Response>(() => {}))
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(screen.getByText(/checking your session/i)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /welcome back/i })).toBeNull()
+  })
+
+  it('redirects an unauthenticated dashboard request to Login', async () => {
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(await screen.findByLabelText('Login ID')).toBeTruthy()
+    expect(window.location.pathname).toBe('/login')
+    expect(screen.queryByText(/no match activity yet/i)).toBeNull()
+  })
+
+  it('renders the authenticated app shell with honest dashboard states', async () => {
+    mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : new Response(null, { status: 204 }))
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /welcome back, kali/i })).toBeTruthy()
+    const navigation = screen.getByRole('navigation', { name: 'Application navigation' })
+    expect(navigation).toBeTruthy()
+    expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getAllByText('PHANTOM').length).toBeGreaterThan(0)
+    expect(screen.getByText('Bot setup not completed')).toBeTruthy()
+    expect(screen.getByText('No match activity yet.')).toBeTruthy()
+    expect(screen.getAllByText('Not established').length).toBe(2)
+    expect(screen.queryByText(/elo/i)).toBeNull()
+    for (const name of ['My Bot', 'Matches', 'Leaderboards', 'Tournaments']) {
+      const item = Array.from(navigation.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim().endsWith(name),
+      )
+      expect(item).toBeTruthy()
+      if (!item) {
+        throw new Error(`Expected the ${name} navigation item.`)
+      }
+      expect((item as HTMLButtonElement).disabled).toBe(true)
+      expect(item.getAttribute('aria-disabled')).toBe('true')
+    }
+    expect(screen.getByText('Create your account')).toBeTruthy()
+    expect(screen.getByText('Set up your bot')).toBeTruthy()
+    expect(
+      screen.getAllByRole('button', { name: /^set up bot/i }).every((button) => button.hasAttribute('disabled')),
+    ).toBe(true)
+  })
+
+  it('opens the dashboard from the authenticated landing page', async () => {
+    mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : new Response(null, { status: 204 }))
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('link', { name: /open dashboard/i }))
+
+    expect(await screen.findByRole('heading', { name: /welcome back, kali/i })).toBeTruthy()
+    expect(window.location.pathname).toBe('/dashboard')
+  })
+
+  it('logs out from the shell and removes protected dashboard content', async () => {
+    mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : json({ ok: true }))
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Logout' }))
+
+    expect(await screen.findByRole('link', { name: /create your arena identity/i })).toBeTruthy()
+    expect(window.location.pathname).toBe('/')
+    expect(screen.queryByText('No match activity yet.')).toBeNull()
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST', credentials: 'include' })))
   })
 })
