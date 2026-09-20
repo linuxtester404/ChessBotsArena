@@ -2,6 +2,18 @@
   "name": "@chessbots-arena/runner",
   "private": true,
   "version": "0.0.0",
-  "description": "Browser runner shell. Production runner integration (QuickJS/WASM, Pyodide, sandboxed iframe, dedicated Workers) comes in a later phase.",
-  "private_scripts_note": "No build/dev scripts yet: nothing is implemented."
+  "description": "Local JavaScript bot runner foundation using disposable QuickJS/WASM contexts.",
+  "dependencies": {
+    "@chessbots-arena/bot-api": "workspace:*",
+    "quickjs-emscripten": "^0.32.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit"
+  }
 }
