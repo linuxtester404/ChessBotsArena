@@ -179,7 +179,150 @@ describe('login and authenticated state', () => {
     expect(frontendSource).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/i)
     expect(frontendSource).not.toMatch(/console\.(log|info|warn|error)/)
     expect(frontendSource).not.toMatch(/URLSearchParams|location\.(search|hash)/)
-    expect(frontendSource).not.toMatch(/function\s+(Recovery|Dashboard)\b/)
+    expect(frontendSource).not.toMatch(/function\s+Dashboard\b/)
     expect(apiSource).toContain("export type PublicIdentity = { id: string; username: string; botName: string }")
+  })
+})
+
+describe('two-step recovery', () => {
+  const replacement = { loginId: 'cba_new_login', recoveryKey: 'cbar_new_recovery', expiresAt: '2026-09-19T12:30:00Z' }
+
+  it('opens the labelled Recovery Key form from Login', async () => {
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('link', { name: /sign in with login id/i }))
+    fireEvent.click(screen.getByRole('link', { name: /use recovery key/i }))
+
+    expect(window.location.pathname).toBe('/recovery')
+    expect(screen.getByLabelText('Recovery Key')).toBeTruthy()
+    expect(screen.getByText(/not used for normal sign-in/i)).toBeTruthy()
+  })
+
+  it('starts recovery with only the Recovery Key and requires acknowledgement before confirmation', async () => {
+    mockFetch((path) => {
+      if (path.endsWith('/me')) return json({ error: 'unauthenticated' }, 401)
+      if (path.endsWith('/auth/recovery/start')) return json(replacement)
+      return new Response(null, { status: 204 })
+    })
+    window.history.replaceState({}, '', '/recovery')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Recovery Key'), { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+
+    expect(await screen.findByText('cba_new_login')).toBeTruthy()
+    expect(screen.getByText('cbar_new_recovery')).toBeTruthy()
+    expect(screen.getByText(/not active yet/i)).toBeTruthy()
+    expect(screen.queryByLabelText('Recovery Key')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Copy' }).length).toBe(2)
+    expect(screen.getByRole('button', { name: /copy both credentials/i })).toBeTruthy()
+    const startCall = (fetch as ReturnType<typeof vi.fn>).mock.calls.find(([path]) => path === '/auth/recovery/start')
+    expect(startCall).toBeTruthy()
+    const request = startCall?.[1] as RequestInit
+    expect(request).toMatchObject({ method: 'POST', credentials: 'include' })
+    expect(JSON.parse(request.body as string)).toStrictEqual({ recoveryKey: 'cbar_current_private' })
+    expect((screen.getByRole('button', { name: /confirm replacement/i }) as HTMLButtonElement).disabled).toBe(true)
+    expect((fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([path]) => path === '/auth/recovery/confirm').length).toBe(0)
+  })
+
+  it('confirms the replacement, clears secrets and clears authenticated identity', async () => {
+    mockFetch((path) => {
+      if (path.endsWith('/me')) return json({ user: publicIdentity })
+      if (path.endsWith('/auth/recovery/start')) return json(replacement)
+      if (path.endsWith('/auth/recovery/confirm')) return json({ ok: true })
+      return new Response(null, { status: 204 })
+    })
+    window.history.replaceState({}, '', '/recovery')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Recovery Key'), { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+    await screen.findByText('cba_new_login')
+    fireEvent.click(screen.getByRole('checkbox', { name: /i saved my new login id/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm replacement/i }))
+
+    expect(await screen.findByText('Credentials replaced')).toBeTruthy()
+    expect(screen.queryByText('cba_new_login')).toBeNull()
+    expect(screen.queryByText('cbar_new_recovery')).toBeNull()
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/auth/recovery/confirm', expect.objectContaining({ method: 'POST', credentials: 'include' })))
+    expect(screen.getByRole('link', { name: /go to login/i })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: /chessbots arena/i }))
+    expect(await screen.findByRole('link', { name: /create your arena identity/i })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Logout' })).toBeNull()
+  })
+
+  it('shows a generic start failure without revealing the submitted Recovery Key', async () => {
+    mockFetch((path) => path.endsWith('/me') ? json({ error: 'unauthenticated' }, 401) : json({ error: 'recovery_failed' }, 401))
+    window.history.replaceState({}, '', '/recovery')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Recovery Key'), { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+
+    const error = await screen.findByRole('alert')
+    expect(error.textContent).toContain('Recovery could not be started. Check your Recovery Key and try again.')
+    expect(error.textContent).not.toContain('cbar_current_private')
+    expect((screen.getByLabelText('Recovery Key') as HTMLInputElement).value).toBe('cbar_current_private')
+  })
+
+  it('shows the generic rate-limit message for recovery start', async () => {
+    mockFetch((path) => path.endsWith('/me') ? json({ error: 'unauthenticated' }, 401) : json({ error: 'too_many_requests' }, 429))
+    window.history.replaceState({}, '', '/recovery')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Recovery Key'), { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Too many recovery attempts. Please try again later.')
+  })
+
+  it('keeps replacement credentials visible after confirm failure and offers restart', async () => {
+    mockFetch((path) => {
+      if (path.endsWith('/me')) return json({ error: 'unauthenticated' }, 401)
+      if (path.endsWith('/auth/recovery/start')) return json(replacement)
+      return json({ error: 'recovery_failed' }, 401)
+    })
+    window.history.replaceState({}, '', '/recovery')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Recovery Key'), { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+    await screen.findByText('cba_new_login')
+    fireEvent.click(screen.getByRole('checkbox', { name: /i saved my new login id/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm replacement/i }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('This recovery is no longer available.')
+    expect(screen.getByText('cba_new_login')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /start recovery again/i }))
+    const recoveryKey = await screen.findByLabelText('Recovery Key') as HTMLInputElement
+    expect(recoveryKey.value).toBe('')
+    expect(screen.queryByText('cba_new_login')).toBeNull()
+    expect(screen.queryByText('cbar_new_recovery')).toBeNull()
+    fireEvent.change(recoveryKey, { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+    await screen.findByText('cba_new_login')
+    expect((screen.getByRole('button', { name: /confirm replacement/i }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('keeps authenticated public identity after a failed confirmation', async () => {
+    mockFetch((path) => {
+      if (path.endsWith('/me')) return json({ user: publicIdentity })
+      if (path.endsWith('/auth/recovery/start')) return json(replacement)
+      return json({ error: 'recovery_failed' }, 401)
+    })
+    window.history.replaceState({}, '', '/recovery')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Recovery Key'), { target: { value: 'cbar_current_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /create replacement credentials/i }))
+    await screen.findByText('cba_new_login')
+    fireEvent.click(screen.getByRole('checkbox', { name: /i saved my new login id/i }))
+    fireEvent.click(screen.getByRole('button', { name: /confirm replacement/i }))
+
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('link', { name: /chessbots arena/i }))
+    expect(await screen.findByText('KALI.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Logout' })).toBeTruthy()
+    expect(screen.queryByText('cba_new_login')).toBeNull()
   })
 })
