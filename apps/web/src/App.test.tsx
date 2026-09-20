@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import appSource from './App.tsx?raw'
 import apiSource from './api.ts?raw'
+import myBotSource from './MyBot.tsx?raw'
 
 const publicIdentity = { id: 'u1', username: 'KALI', botName: 'PHANTOM' }
 
@@ -52,6 +53,144 @@ describe('credentials-first registration', () => {
     expect(fetch).toHaveBeenCalledWith('/auth/register/acknowledge', expect.objectContaining({ credentials: 'include' }))
   })
 })
+
+function localBotFile(filename: string, source: string) {
+  const file = new File([source], filename, { type: 'text/plain' })
+  Object.defineProperty(file, 'text', { configurable: true, value: () => Promise.resolve(source) })
+  return file
+}
+
+describe('local My Bot setup', () => {
+  const authenticate = () => mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : new Response(null, { status: 204 }))
+
+  it('keeps My Bot hidden while auth is checking', () => {
+    mockFetch(() => new Promise<Response>(() => {}))
+    window.history.replaceState({}, '', '/my-bot')
+    render(<App />)
+
+    expect(screen.getByText(/checking your session/i)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: /^my bot$/i })).toBeNull()
+  })
+
+  it('redirects an unauthenticated My Bot request to Login', async () => {
+    window.history.replaceState({}, '', '/my-bot')
+    render(<App />)
+
+    expect(await screen.findByLabelText('Login ID')).toBeTruthy()
+    expect(window.location.pathname).toBe('/login')
+    expect(screen.queryByText(/your source file stays on this device/i)).toBeNull()
+  })
+
+  it('navigates to the initial My Bot state with its privacy statement', async () => {
+    authenticate()
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('link', { name: /my bot$/i }))
+
+    expect(await screen.findByRole('heading', { name: /^my bot$/i })).toBeTruthy()
+    expect(window.location.pathname).toBe('/my-bot')
+    expect(screen.getByText(/your source file stays on this device/i)).toBeTruthy()
+    expect(screen.getByText('No local bot file selected.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Select Bot File' })).toBeTruthy()
+    expect(screen.getByLabelText('Select Bot File').getAttribute('accept')).toBe('.js,.py')
+    expect(screen.getByRole('link', { name: /my bot$/i }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('checks a JavaScript file locally without sending source over the network', async () => {
+    authenticate()
+    window.history.replaceState({}, '', '/my-bot')
+    render(<App />)
+
+    const input = await screen.findByLabelText('Select Bot File')
+    const callsBeforeSelection = (fetch as ReturnType<typeof vi.fn>).mock.calls.length
+    fireEvent.change(input, { target: { files: [localBotFile('alpha.js', 'export function move() { return "e2e4" }')] } })
+
+    expect(await screen.findByText('Local file checks passed.')).toBeTruthy()
+    expect(screen.getAllByText('alpha.js').length).toBeGreaterThan(0)
+    expect(screen.getByText('JavaScript')).toBeTruthy()
+    expect((fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(callsBeforeSelection)
+  })
+
+  it('identifies a Python file from its extension', async () => {
+    authenticate()
+    window.history.replaceState({}, '', '/my-bot')
+    render(<App />)
+
+    fireEvent.change(await screen.findByLabelText('Select Bot File'), { target: { files: [localBotFile('bravo.py', 'def move():\n    return "e2e4"')] } })
+
+    expect(await screen.findByText('Local file checks passed.')).toBeTruthy()
+    expect(screen.getAllByText('bravo.py').length).toBeGreaterThan(0)
+    expect(screen.getByText('Python')).toBeTruthy()
+  })
+
+  it('rejects unsupported and empty files without executing source', async () => {
+    authenticate()
+    window.history.replaceState({}, '', '/my-bot')
+    render(<App />)
+
+    const input = await screen.findByLabelText('Select Bot File')
+    fireEvent.change(input, { target: { files: [localBotFile('not-a-bot.txt', 'ignored')] } })
+    expect(await screen.findByText(/unsupported file type/i)).toBeTruthy()
+
+    fireEvent.change(input, { target: { files: [localBotFile('empty.js', '')] } })
+    expect(await screen.findByText('Bot file is empty.')).toBeTruthy()
+
+    fireEvent.change(input, { target: { files: [localBotFile('whitespace.py', '   \n')] } })
+    expect(await screen.findByText('Bot file is empty.')).toBeTruthy()
+    expect(myBotSource).not.toMatch(/\beval\s*\(|new\s+Function|QuickJS|Pyodide|new\s+Worker/)
+  })
+
+  it('replaces and removes local file metadata', async () => {
+    authenticate()
+    window.history.replaceState({}, '', '/my-bot')
+    render(<App />)
+
+    const input = await screen.findByLabelText('Select Bot File')
+    const firstFile = localBotFile('first.js', 'export default {}')
+    const secondFile = localBotFile('second.py', 'print("ready")')
+    fireEvent.change(input, { target: { files: [firstFile] } })
+    await screen.findByText('Local file checks passed.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace file' }))
+    expect(screen.getAllByText('first.js').length).toBeGreaterThan(0)
+    fireEvent.change(input, { target: { files: [firstFile] } })
+    expect(await screen.findByText('JavaScript')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace file' }))
+    fireEvent.change(input, { target: { files: [secondFile] } })
+    expect(await screen.findByText('Python')).toBeTruthy()
+    expect(screen.getAllByText('second.py').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove file' }))
+    expect(screen.getByText('No local bot file selected.')).toBeTruthy()
+    expect(screen.queryByText('second.py')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Select Bot File' })).toBeTruthy()
+
+    fireEvent.change(input, { target: { files: [secondFile] } })
+    expect(await screen.findByText('Python')).toBeTruthy()
+    expect(screen.getAllByText('second.py').length).toBeGreaterThan(0)
+  })
+
+  it('opens My Bot from the Dashboard setup action while match actions stay disabled', async () => {
+    authenticate()
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    const setupActions = await screen.findAllByRole('link', { name: /^set up bot/i })
+    expect(setupActions).toHaveLength(2)
+    expect((screen.getByRole('button', { name: 'Find Opponent' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'View Matches' }) as HTMLButtonElement).disabled).toBe(true)
+    const primarySetupAction = setupActions[0]
+    if (!primarySetupAction) throw new Error('Expected a Dashboard setup action.')
+    fireEvent.click(primarySetupAction)
+
+    expect(await screen.findByRole('heading', { name: /^my bot$/i })).toBeTruthy()
+    expect(window.location.pathname).toBe('/my-bot')
+    expect(screen.queryByRole('link', { name: /find opponent|view matches/i })).toBeNull()
+  })
+})
+
 
 describe('login and authenticated state', () => {
   it('routes to a labelled Login ID form and submits only the Login ID', async () => {
@@ -174,7 +313,7 @@ describe('login and authenticated state', () => {
   })
 
   it('does not persist or expose authentication secrets in frontend source', () => {
-    const frontendSource = `${appSource}\n${apiSource}`
+    const frontendSource = `${appSource}\n${apiSource}\n${myBotSource}`
 
     expect(frontendSource).not.toMatch(/\b(localStorage|sessionStorage|indexedDB)\b/i)
     expect(frontendSource).not.toMatch(/console\.(log|info|warn|error)/)
@@ -359,7 +498,8 @@ describe('authenticated dashboard', () => {
     expect(screen.getByText('No match activity yet.')).toBeTruthy()
     expect(screen.getAllByText('Not established').length).toBe(2)
     expect(screen.queryByText(/elo/i)).toBeNull()
-    for (const name of ['My Bot', 'Matches', 'Leaderboards', 'Tournaments']) {
+    expect(screen.getByRole('link', { name: /my bot/i }).getAttribute('href')).toBe('/my-bot')
+    for (const name of ['Matches', 'Leaderboards', 'Tournaments']) {
       const item = Array.from(navigation.querySelectorAll('button')).find(
         (button) => button.textContent?.trim().endsWith(name),
       )
@@ -372,9 +512,7 @@ describe('authenticated dashboard', () => {
     }
     expect(screen.getByText('Create your account')).toBeTruthy()
     expect(screen.getByText('Set up your bot')).toBeTruthy()
-    expect(
-      screen.getAllByRole('button', { name: /^set up bot/i }).every((button) => button.hasAttribute('disabled')),
-    ).toBe(true)
+    expect(screen.getAllByRole('link', { name: /^set up bot/i })).toHaveLength(2)
   })
 
   it('opens the dashboard from the authenticated landing page', async () => {

@@ -1,0 +1,41 @@
+import { Link, useLocation } from 'react-router'
+import type { PublicIdentity } from './api'
+
+type AppShellProps = {
+  user: PublicIdentity
+  busy: boolean
+  logout: () => void
+  children: React.ReactNode
+}
+export function AppShell({ user, busy, logout, children }: AppShellProps) {
+  const location = useLocation()
+  const dashboardActive = location.pathname === '/dashboard'
+  const myBotActive = location.pathname === '/my-bot'
+
+  return (
+    <main className="app-shell">
+      <aside className="app-sidebar">
+        <Link className="brand app-brand" to="/dashboard"><i>♞</i>ChessBots <b>Arena</b></Link>
+        <p className="sidebar-caption">AUTONOMOUS COMPETITION</p>
+        <nav className="app-navigation" aria-label="Application navigation">
+          <Link className={`nav-item${dashboardActive ? ' active' : ''}`} aria-current={dashboardActive ? 'page' : undefined} to="/dashboard"><span>◈</span>Dashboard</Link>
+          <Link className={`nav-item${myBotActive ? ' active' : ''}`} aria-current={myBotActive ? 'page' : undefined} to="/my-bot"><span>♞</span>My Bot</Link>
+          <button className="nav-item" type="button" disabled aria-disabled="true"><span>◌</span>Matches</button>
+          <button className="nav-item" type="button" disabled aria-disabled="true"><span>≋</span>Leaderboards</button>
+          <button className="nav-item" type="button" disabled aria-disabled="true"><span>◇</span>Tournaments</button>
+        </nav>
+        <p className="sidebar-note">More arena systems unlock as your bot is prepared for play.</p>
+      </aside>
+      <section className="app-main">
+        <header className="app-header">
+          <div>
+            <p className="eyebrow">YOUR ARENA</p>
+            <p className="identity-line"><span>Owner</span><b>{user.username}</b><span>Bot</span><b>{user.botName}</b></p>
+          </div>
+          <button className="logout-button" type="button" disabled={busy} onClick={logout}>{busy ? 'Signing out…' : 'Logout'}</button>
+        </header>
+        {children}
+      </section>
+    </main>
+  )
+}
