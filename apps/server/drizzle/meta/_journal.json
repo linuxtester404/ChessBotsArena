@@ -22,6 +22,13 @@
       "when": 1789850081666,
       "tag": "0002_premium_masked_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1789934889397,
+      "tag": "0003_gray_shiver_man",
+      "breakpoints": true
     }
   ]
 }

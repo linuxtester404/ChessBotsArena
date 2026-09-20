@@ -1,14 +1,14 @@
 import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
-import { authRateLimits, pendingRecoveries, pendingRegistrations, sessions, users } from './schema'
+import { authRateLimits, challenges, matchMoves, matches, matchmakingQueue, pendingRecoveries, pendingRegistrations, sessions, users } from './schema'
 import type { IdentityQueries, IdentityStore, IdentityTransaction, RegistrationQueries, RegistrationStore, RegistrationTransaction } from './store'
 
 /** Constructing Pool is lazy; no connection is opened until a query runs. */
 export function createDatabase(connectionString: string) {
   if (!connectionString) throw new Error('DATABASE_URL is required')
   const pool = new Pool({ connectionString })
-  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, pendingRecoveries, authRateLimits } })
+  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, pendingRecoveries, authRateLimits, matches, matchMoves, matchmakingQueue, challenges } })
   return { db, close: () => pool.end() }
 }
 
@@ -16,6 +16,10 @@ export function createDatabaseFromEnv() {
   const connectionString = process.env.DATABASE_URL
   if (!connectionString) throw new Error('DATABASE_URL is required')
   return createDatabase(connectionString)
+}
+
+export async function listPublicUsers(db: Database) {
+  return db.select({ userId: users.id, username: users.username, botName: users.botName, status: users.status }).from(users)
 }
 
 type Database = ReturnType<typeof createDatabase>['db']

@@ -5,6 +5,7 @@ import { PENDING_RECOVERY_LIFETIME_MS, RecoveryError } from './identity/recovery
 import { AuthenticationError } from './identity/service'
 import { MatchService } from './match/service'
 import { registerMatchRealtime } from './match/realtime'
+import { MatchmakingService } from './match/matchmaking'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -36,11 +37,13 @@ export function createApp(options: {
   recovery?: RecoveryHttpService
   recoveryRateLimiter?: RecoveryRateLimiter
   matches?: MatchService
+  matchmaking?: MatchmakingService
+  opponents?: (query: string, userId: string) => Promise<readonly { userId: string; username: string; botName: string }[]>
 }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
   const app = Fastify({ logger: false, bodyLimit: 2048 })
   app.register(cookie)
-  if (options.matches) registerMatchRealtime(app, { appOrigin: options.appOrigin, session: options.session, matches: options.matches })
+  if (options.matches) registerMatchRealtime(app, { appOrigin: options.appOrigin, session: options.session, matches: options.matches, matchmaking: options.matchmaking })
   app.setErrorHandler((error, _request, reply) => {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
       return reply.headers({ 'cache-control': 'no-store' }).code(413).send({ error: 'payload_too_large' })
@@ -183,6 +186,15 @@ export function createApp(options: {
     const identity = token && options.session ? await options.session.validateSession(token) : null
     if (!identity) return reply.code(401).send({ error: 'unauthorized' })
     return { user: { id: identity.id, username: identity.username, botName: identity.botName } }
+  })
+
+  app.get('/api/opponents', async (request, reply) => {
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    const query = typeof (request.query as { q?: unknown })?.q === 'string' ? (request.query as { q: string }).q : ''
+    if (query.length > 64 || !options.opponents) return reply.code(400).send({ error: 'invalid_query' })
+    return { results: await options.opponents(query, identity.id) }
   })
 
 

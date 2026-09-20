@@ -2,8 +2,10 @@ import { afterEach, expect, it } from 'vitest'
 import type { WebSocket } from 'ws'
 import { createApp } from '../src/app'
 import { MatchService } from '../src/match/service'
+import { MatchmakingService } from '../src/match/matchmaking'
 
 const origin = 'https://app.example.test'
+const publicUsers = [{ userId: 'white-user', username: 'white', botName: 'white-bot', status: 'active' }, { userId: 'black-user', username: 'black', botName: 'black-bot', status: 'active' }]
 function fixture() {
   const matches = new MatchService({ initialTimeMs: 100_000, invalidMoveLimit: 3, runnerFailureLimit: 3 }, () => 0, () => new Date(0), false)
   const id = matches.create('white-user', 'black-user')
@@ -123,5 +125,17 @@ it('delivers illegal-move rejection and authoritative technical completion', asy
   const completed = await b.wait('match-completed')
   expect(completed.state).toMatchObject({ status: 'completed', result: 'black', reason: 'invalid-moves' })
   expect(matches.state(id)?.history).toHaveLength(0)
+  white.terminate(); black.terminate()
+})
+
+it('authenticates play sockets, reports queue state, and delivers one match-found event per account', async () => {
+  const matches = new MatchService({ initialTimeMs: 100_000, invalidMoveLimit: 3, runnerFailureLimit: 3 }, () => 0, () => new Date(0), false)
+  const matchmaking = new MatchmakingService(matches, () => publicUsers, () => new Date(0))
+  const app = createApp({ appOrigin: origin, matches, matchmaking, registration: { start: async () => null, acknowledge: async () => {}, complete: async () => { throw new Error('unused') } }, session: { login: async () => { throw new Error('unused') }, logout: async () => {}, validateSession: async (token) => { const user = publicUsers.find((candidate) => token === candidate.userId); return user ? { id: user.userId, username: user.username, botName: user.botName } : null } } }); opened.push(app); await app.ready()
+  const white = await app.injectWS('/play/ws', { headers: { origin, cookie: '__Host-cba_session=white-user' } }); const black = await app.injectWS('/play/ws', { headers: { origin, cookie: '__Host-cba_session=black-user' } }); const w = observe(white); const b = observe(black)
+  w.send({ type: 'join-matchmaking', mode: 'ranked' }); b.send({ type: 'join-matchmaking', mode: 'ranked' })
+  const foundWhite = await w.wait('match-found'); const foundBlack = await b.wait('match-found')
+  expect(foundWhite.matchId).toBe(foundBlack.matchId); expect(foundWhite.mode).toBe('ranked'); expect(new Set([foundWhite.side, foundBlack.side])).toEqual(new Set(['white', 'black']))
+  expect((await matchmaking.state('white-user')).queued).toBe(false)
   white.terminate(); black.terminate()
 })

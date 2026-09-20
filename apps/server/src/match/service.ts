@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { applyMove, createGame, getFen, getFullmoveNumber, getGameOutcome, getLegalMoves, getSideToMove, type ChessGame } from '@chessbots-arena/chess-core'
 import { validateBotMove, type BotColor, type BotInput, type BotMove } from '@chessbots-arena/bot-api'
 import type { PublicMatchState, ServerMessage, MatchReason } from '@chessbots-arena/protocol'
+import type { MatchRepository, MatchSnapshot } from './persistence'
 
 type Side = BotColor
 type Match = { id: string; whiteId: string; blackId: string; game: ChessGame; status: PublicMatchState['status']; result: PublicMatchState['result']; reason: MatchReason | null; sequence: number; clocks: { white: number; black: number }; turnStarted: number | null; turnId: string | null; seed: string | null; ready: { white: boolean; black: boolean }; connections: { white: number; black: number }; invalid: { white: number; black: number }; failures: { white: number; black: number }; history: PublicMatchState['history'][number][]; createdAt: Date; startedAt: Date | null; completedAt: Date | null; timer?: ReturnType<typeof setTimeout> }
@@ -15,15 +16,16 @@ const bounded = (value: number) => Math.max(0, Math.ceil(value))
 export class MatchService {
   private readonly matches = new Map<string, Match>()
   private readonly queues = new Map<string, Promise<unknown>>()
+  private readonly persistenceQueues = new Map<string, Promise<void>>()
   private readonly listeners = new Set<(event: Event) => void>()
-  constructor(private readonly policy: MatchPolicy = DEFAULT_MATCH_POLICY, private readonly monotonic = () => performance.now(), private readonly wall = () => new Date(), private readonly schedule = true) {
+  constructor(private readonly policy: MatchPolicy = DEFAULT_MATCH_POLICY, private readonly monotonic = () => performance.now(), private readonly wall = () => new Date(), private readonly schedule = true, private readonly repository?: MatchRepository) {
     if (!Number.isSafeInteger(policy.initialTimeMs) || policy.initialTimeMs < 1 || !Number.isSafeInteger(policy.invalidMoveLimit) || policy.invalidMoveLimit < 1 || !Number.isSafeInteger(policy.runnerFailureLimit) || policy.runnerFailureLimit < 1) throw new Error('Invalid match policy')
   }
   subscribe(listener: (event: Event) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   private emit(match: Match, message: ServerMessage, side?: Side) { for (const listener of this.listeners) { try { listener({ matchId: match.id, side, message }) } catch { /* observers cannot roll back authoritative state */ } } }
   private queue<T>(id: string, work: (match: Match) => T | Promise<T>): Promise<T> {
     const previous = this.queues.get(id) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(() => { const match = this.matches.get(id); if (!match) throw new Error('Unknown match'); return work(match) })
+    const next = previous.catch(() => undefined).then(async () => { const match = this.matches.get(id); if (!match) throw new Error('Unknown match'); const result = await work(match); await this.persist(match); return result })
     this.queues.set(id, next)
     void next.finally(() => { if (this.queues.get(id) === next) this.queues.delete(id) }).catch(() => undefined)
     return next
@@ -31,12 +33,26 @@ export class MatchService {
   create(whiteId: string, blackId: string, fen?: string): string {
     if (!whiteId || !blackId || whiteId === blackId) throw new Error('Distinct participants required')
     const id = randomUUID()
-    this.matches.set(id, { id, whiteId, blackId, game: createGame(fen), status: 'waiting', result: null, reason: null, sequence: 0, clocks: { white: this.policy.initialTimeMs, black: this.policy.initialTimeMs }, turnStarted: null, turnId: null, seed: null, ready: { white: false, black: false }, connections: { white: 0, black: 0 }, invalid: { white: 0, black: 0 }, failures: { white: 0, black: 0 }, history: [], createdAt: this.wall(), startedAt: null, completedAt: null })
+    const match: Match = { id, whiteId, blackId, game: createGame(fen), status: 'waiting', result: null, reason: null, sequence: 0, clocks: { white: this.policy.initialTimeMs, black: this.policy.initialTimeMs }, turnStarted: null, turnId: null, seed: null, ready: { white: false, black: false }, connections: { white: 0, black: 0 }, invalid: { white: 0, black: 0 }, failures: { white: 0, black: 0 }, history: [], createdAt: this.wall(), startedAt: null, completedAt: null }
+    this.matches.set(id, match)
+    void this.persist(match)
     return id
   }
+  async restoreAll() {
+    for (const snapshot of await this.repository?.listAll() ?? []) this.restore(snapshot)
+  }
+  restore(snapshot: MatchSnapshot) {
+    const resumed = snapshot.status === 'active'
+    const match: Match = { id: snapshot.id, whiteId: snapshot.whiteId, blackId: snapshot.blackId, game: createGame(snapshot.fen), status: snapshot.status, result: snapshot.result, reason: snapshot.reason, sequence: resumed ? snapshot.sequence + 1 : snapshot.sequence, clocks: { ...snapshot.clocks }, turnStarted: resumed ? this.monotonic() : null, turnId: resumed ? randomUUID() : snapshot.turnId, seed: resumed ? randomBytes(16).toString('hex') : snapshot.seed, ready: { ...snapshot.ready }, connections: { white: 0, black: 0 }, invalid: { ...snapshot.invalid }, failures: { ...snapshot.failures }, history: snapshot.history.map((entry) => ({ ...entry, clocks: { ...entry.clocks } })), createdAt: new Date(snapshot.createdAt), startedAt: snapshot.startedAt ? new Date(snapshot.startedAt) : null, completedAt: snapshot.completedAt ? new Date(snapshot.completedAt) : null }
+    this.matches.set(match.id, match)
+    if (match.status === 'active' && this.schedule) { match.timer = setTimeout(() => { void this.tick(match.id) }, match.clocks[getSideToMove(match.game)] + 1); match.timer.unref?.() }
+  }
+  isParticipantActive(userId: string) { return [...this.matches.values()].some((match) => (match.whiteId === userId || match.blackId === userId) && (match.status === 'waiting' || match.status === 'active')) }
+  private persist(match: Match) { if (!this.repository) return Promise.resolve(); const previous = this.persistenceQueues.get(match.id) ?? Promise.resolve(); const next = previous.catch(() => undefined).then(() => this.repository!.save(this.snapshot(match))); this.persistenceQueues.set(match.id, next); void next.finally(() => { if (this.persistenceQueues.get(match.id) === next) this.persistenceQueues.delete(match.id) }).catch(() => undefined); return next }
   sideFor(id: string, userId: string): Side | null { const match = this.matches.get(id); return match?.whiteId === userId ? 'white' : match?.blackId === userId ? 'black' : null }
   state(id: string): PublicMatchState | null { const match = this.matches.get(id); return match ? this.publicState(match) : null }
   private publicState(match: Match): PublicMatchState { return { matchId: match.id, whiteId: match.whiteId, blackId: match.blackId, fen: getFen(match.game), sideToMove: getSideToMove(match.game), moveNumber: getFullmoveNumber(match.game), clocks: { ...match.clocks }, status: match.status, result: match.result, reason: match.reason, sequence: match.sequence, history: match.history.map((entry) => ({ ...entry, clocks: { ...entry.clocks } })), connections: { white: match.connections.white > 0, black: match.connections.black > 0 }, createdAt: match.createdAt.toISOString(), startedAt: match.startedAt?.toISOString() ?? null, completedAt: match.completedAt?.toISOString() ?? null } }
+  private snapshot(match: Match): MatchSnapshot { const state = this.publicState(match); return { id: match.id, whiteId: match.whiteId, blackId: match.blackId, fen: state.fen, status: state.status, result: state.result, reason: state.reason, sequence: state.sequence, clocks: state.clocks, turnId: match.turnId, seed: match.seed, ready: { ...match.ready }, invalid: { ...match.invalid }, failures: { ...match.failures }, history: state.history.map((entry) => ({ ...entry, clocks: { ...entry.clocks } })), createdAt: state.createdAt, startedAt: state.startedAt, completedAt: state.completedAt } }
   private broadcastState(match: Match) { this.emit(match, { type: 'match-state', state: this.publicState(match) }) }
   private turnInput(match: Match): BotInput { const side = getSideToMove(match.game); return { fen: getFen(match.game), color: side, legalMoves: getLegalMoves(match.game), moveNumber: getFullmoveNumber(match.game), timeRemainingMs: match.clocks[side], opponentTimeRemainingMs: match.clocks[opposite(side)], seed: match.seed! } }
   private requestTurn(match: Match) { if (match.status !== 'active') return; const side = getSideToMove(match.game); this.emit(match, { type: 'turn-request', matchId: match.id, sequence: match.sequence, turnId: match.turnId!, input: this.turnInput(match) }, side) }

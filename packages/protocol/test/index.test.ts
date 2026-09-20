@@ -13,3 +13,12 @@ it('checks server turn and error envelopes', () => {
   expect(isServerMessage({ type: 'protocol-error', code: 'malformed', source: 'x' })).toBe(false)
   expect(isServerMessage({ type: 'turn-request', matchId: 'm', sequence: 1, turnId: 't', input: {} })).toBe(false)
 })
+
+it('accepts only strict matchmaking and challenge actions', () => {
+  expect(parseClientMessage(JSON.stringify({ type: 'join-matchmaking', mode: 'ranked' }))).toEqual({ type: 'join-matchmaking', mode: 'ranked' })
+  expect(parseClientMessage(JSON.stringify({ type: 'join-matchmaking', mode: 'elo' }))).toBeNull()
+  expect(parseClientMessage(JSON.stringify({ type: 'send-challenge', targetUserId: 'u-2', mode: 'unranked', extra: true }))).toBeNull()
+  expect(parseClientMessage(JSON.stringify({ type: 'accept-challenge', challengeId: 'c-1' }))).toEqual({ type: 'accept-challenge', challengeId: 'c-1' })
+  expect(isServerMessage({ type: 'challenge-error', code: 'stale' })).toBe(true)
+  expect(isServerMessage({ type: 'challenge-error', code: 'secret' })).toBe(false)
+})

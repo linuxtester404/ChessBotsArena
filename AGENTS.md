@@ -44,9 +44,7 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 
 ## Current checkpoint
 
-Phase 2A Anonymous Identity Foundation is complete at commit `1191db3c8413a8d00bc8c389d6776cfdb97312ce`, tagged `phase-2a-anonymous-identity-foundation`. It includes Drizzle/PostgreSQL setup, users and sessions schemas, credential and session-token primitives, an offline migration, and focused tests.
-
-Registration, login, logout, and recovery HTTP endpoints; cookies; session middleware; rate limiting; and auth frontend UI are not implemented yet. Do not start Phase 2B without owner approval.
+Phase 5 matchmaking and direct challenges is the active uncommitted work after the Phase 4 checkpoint `6389ff6f2a4e0a0af5e53f0f55efb7f0f659d33d`, tagged `phase-4-authoritative-realtime-match-engine`. Phase 5 adds durable match/queue/challenge persistence, FIFO ranked/unranked queue infrastructure without ratings, direct challenges, authenticated play realtime events, public opponent search, and protected Play/Match routes. Bot source remains local and no ratings, ranks, seasons, tournaments, or spectator features are part of this phase.
 
 ## Workflow
 

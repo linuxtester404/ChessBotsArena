@@ -1,4 +1,4 @@
-import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 
 // Approved (2026-09-19) identity schema.
 //
@@ -107,4 +107,76 @@ export const authRateLimits = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.scope, table.keyDigest], name: 'auth_rate_limits_scope_key_digest_pk' })],
+)
+
+/** Durable authoritative match metadata. Bot source is intentionally absent. */
+export const matches = pgTable(
+  'matches',
+  {
+    id: uuid('id').primaryKey(),
+    whiteUserId: uuid('white_user_id').notNull().references(() => users.id),
+    blackUserId: uuid('black_user_id').notNull().references(() => users.id),
+    fen: text('fen').notNull(),
+    sideToMove: text('side_to_move').notNull(),
+    clocks: jsonb('clocks').notNull(),
+    status: text('status').notNull(),
+    result: text('result'),
+    reason: text('reason'),
+    sequence: integer('sequence').notNull(),
+    turnStartedAt: timestamp('turn_started_at', { withTimezone: true }),
+    turnId: text('turn_id'),
+    seed: text('seed'),
+    readyWhite: boolean('ready_white').notNull().default(false),
+    readyBlack: boolean('ready_black').notNull().default(false),
+    invalidWhite: integer('invalid_white').notNull().default(0),
+    invalidBlack: integer('invalid_black').notNull().default(0),
+    failuresWhite: integer('failures_white').notNull().default(0),
+    failuresBlack: integer('failures_black').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status)],
+)
+
+export const matchMoves = pgTable(
+  'match_moves',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    matchId: uuid('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
+    ply: integer('ply').notNull(),
+    move: jsonb('move').notNull(),
+    fen: text('fen').notNull(),
+    clocks: jsonb('clocks').notNull(),
+    sequence: integer('sequence').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [uniqueIndex('match_moves_match_ply_idx').on(table.matchId, table.ply)],
+)
+
+export const matchmakingQueue = pgTable(
+  'matchmaking_queue',
+  {
+    userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull(),
+    enqueuedAt: timestamp('enqueued_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [index('matchmaking_queue_mode_time_idx').on(table.mode, table.enqueuedAt)],
+)
+
+export const challenges = pgTable(
+  'challenges',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    challengerId: uuid('challenger_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    challengedId: uuid('challenged_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull(),
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    matchId: uuid('match_id').references(() => matches.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('challenges_challenged_status_idx').on(table.challengedId, table.status), index('challenges_challenger_status_idx').on(table.challengerId, table.status)],
 )

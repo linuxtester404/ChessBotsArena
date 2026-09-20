@@ -23,6 +23,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
           <Link className={`nav-item${dashboardActive ? ' active' : ''}`} aria-current={dashboardActive ? 'page' : undefined} to="/dashboard"><span>◈</span>Dashboard</Link>
           <Link className={`nav-item${myBotActive ? ' active' : ''}`} aria-current={myBotActive ? 'page' : undefined} to="/my-bot"><span>♞</span>My Bot</Link>
           <Link className={`nav-item${testRoomActive ? ' active' : ''}`} aria-current={testRoomActive ? 'page' : undefined} to="/test-room"><span>◇</span>Test Room</Link>
+          <Link className={`nav-item${location.pathname === '/play' ? ' active' : ''}`} aria-current={location.pathname === '/play' ? 'page' : undefined} to="/play"><span>♟</span>Play</Link>
           <button className="nav-item" type="button" disabled aria-disabled="true"><span>◌</span>Matches</button>
           <button className="nav-item" type="button" disabled aria-disabled="true"><span>≋</span>Leaderboards</button>
           <button className="nav-item" type="button" disabled aria-disabled="true"><span>◇</span>Tournaments</button>

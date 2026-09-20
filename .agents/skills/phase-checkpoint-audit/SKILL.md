@@ -38,6 +38,21 @@ Cancel local runs when a newer authoritative state arrives; never transmit bot
 source or credentials. Verify these invariants through domain, transport, and
 client regression tests before final validation.
 
+For matchmaking and direct challenges, serialize queue and challenge transitions
+through one service lock (or equivalent database transaction), consume both
+queue rows before creating the single authoritative match, and recheck account
+eligibility inside that critical section. Test enqueue/cancel races, duplicate
+entries, challenge accept races, and acceptance versus queue pairing. Persist
+matches and move history without source or credentials; on restart restore
+sequence, FEN, clocks, and completed results. A safe Community Mode policy may
+pause active clocks during downtime, but it must be explicit and must never
+replay a move or accept a pre-restart correlation. Keep public opponent search
+bounded to username and bot name, and treat account sockets as notification
+channels rather than queue identities.
+On active-match reconstruction, advance the authoritative sequence and rotate
+the turn correlation before accepting any client proposal; this invalidates
+messages captured before the process restart while preserving FEN and clocks.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

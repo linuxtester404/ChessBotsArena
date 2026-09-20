@@ -4,17 +4,20 @@ import type { WebSocket } from 'ws'
 import { parseClientMessage, type ServerMessage } from '@chessbots-arena/protocol'
 import type { SessionHttpService } from '../app'
 import { MatchService } from './service'
+import { MatchmakingError, MatchmakingService } from './matchmaking'
 
 const COOKIE = '__Host-cba_session'
 type ClientSocket = { socket: WebSocket; userId: string; matchId: string; joined: boolean }
 const send = (socket: WebSocket, message: ServerMessage) => { if (socket.readyState === socket.OPEN) { try { socket.send(JSON.stringify(message)) } catch { /* connection closed during send */ } } }
 
-export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin: string; session?: SessionHttpService; matches: MatchService }) {
+export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin: string; session?: SessionHttpService; matches: MatchService; matchmaking?: MatchmakingService }) {
   app.register(websocket, { options: { maxPayload: 4096 } })
   const sockets = new Set<ClientSocket>()
+  const playSockets = new Map<string, Set<WebSocket>>()
   options.matches.subscribe(({ matchId, side, message }) => {
     for (const client of sockets) if (client.joined && client.matchId === matchId && (!side || options.matches.sideFor(matchId, client.userId) === side)) send(client.socket, message)
   })
+  options.matchmaking?.subscribe(({ userId, message }) => { for (const socket of playSockets.get(userId) ?? []) send(socket, message) })
   app.after(() => {
   app.get<{ Params: { id: string } }>('/matches/:id/ws', {
     websocket: true,
@@ -39,7 +42,7 @@ export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin
       pending = pending.then(async () => {
       if (socket.readyState !== socket.OPEN) return
       const message = parseClientMessage(raw.toString())
-      if (!message || message.matchId !== matchId) { send(socket, { type: 'protocol-error', code: 'malformed' }); return }
+      if (!message || !('matchId' in message) || message.matchId !== matchId) { send(socket, { type: 'protocol-error', code: 'malformed' }); return }
       const token = request.cookies[COOKIE]
       const current = token && options.session ? await options.session.validateSession(token) : null
       if (!current || current.id !== userId) { send(socket, { type: 'protocol-error', code: 'unauthorized' }); socket.close(1008); return }
@@ -60,6 +63,37 @@ export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin
       }).catch(() => { send(socket, { type: 'protocol-error', code: 'malformed' }) })
     })
     socket.on('close', () => { sockets.delete(client); if (client.joined) void options.matches.disconnect(matchId, userId).catch(() => undefined) })
+  })
+  app.get('/play/ws', { websocket: true, preValidation: async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    const token = request.cookies[COOKIE]
+    const user = token && options.session ? await options.session.validateSession(token) : null
+    if (!user || !options.matchmaking) return reply.code(401).send({ error: 'unauthorized' })
+    ;(request as typeof request & { playUserId: string }).playUserId = user.id
+  } }, (socket, request) => {
+    const userId = (request as typeof request & { playUserId: string }).playUserId
+    const set = playSockets.get(userId) ?? new Set<WebSocket>(); set.add(socket); playSockets.set(userId, set)
+    options.matchmaking!.connected(userId)
+    send(socket, options.matchmaking!.state(userId))
+    let pending = Promise.resolve()
+    socket.on('message', (raw) => {
+      pending = pending.then(async () => {
+        if (socket.readyState !== socket.OPEN) return
+        const message = parseClientMessage(raw.toString())
+        if (!message || message.type === 'join-match' || message.type === 'client-ready' || message.type === 'resync-request' || message.type === 'submit-move' || message.type === 'runner-failure') { send(socket, { type: 'protocol-error', code: 'malformed' }); return }
+        try {
+          if (message.type === 'join-matchmaking') await options.matchmaking!.enqueue(userId, message.mode)
+          else if (message.type === 'cancel-matchmaking') await options.matchmaking!.cancel(userId)
+          else if (message.type === 'search-opponent') await options.matchmaking!.search(userId, message.query)
+          else if (message.type === 'send-challenge') await options.matchmaking!.sendChallenge(userId, message.targetUserId, message.mode)
+          else if (message.type === 'cancel-challenge') await options.matchmaking!.cancelChallenge(userId, message.challengeId)
+          else if (message.type === 'accept-challenge') await options.matchmaking!.acceptChallenge(userId, message.challengeId)
+          else if (message.type === 'decline-challenge') await options.matchmaking!.declineChallenge(userId, message.challengeId)
+          send(socket, options.matchmaking!.state(userId))
+        } catch (error) { send(socket, error instanceof MatchmakingError ? { type: 'challenge-error', code: error.code === 'invalid-target' ? 'invalid-target' : error.code } : { type: 'protocol-error', code: 'malformed' }) }
+      }).catch(() => send(socket, { type: 'protocol-error', code: 'malformed' }))
+    })
+    socket.on('close', () => { set.delete(socket); options.matchmaking!.disconnected(userId); if (!set.size) playSockets.delete(userId) })
   })
   })
 }
