@@ -1,3 +1,6 @@
 export * from './types.js'
 export * from './quickjs-executor.js'
 export * from './host-controller.js'
+export * from './python-types.js'
+export * from './python-executor.js'
+export * from './python-host-controller.js'

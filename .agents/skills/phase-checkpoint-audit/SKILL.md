@@ -11,6 +11,13 @@ For iframe runners, check browser semantics beyond mocks. An iframe with only al
 
 Review data flow, not merely dangerous-word searches: source and credentials must not reach logs, storage, URLs, unrelated transports, or raw UI errors. Keep selected files local and invalidate stale results. Production bundling must emit the trusted Worker and required WASM assets. Report browser behavior only if actually observed; mocked tests and successful builds do not prove a browser smoke test.
 
+For Pyodide, audit deny lists through `__import__`, `sys.modules`, and
+`importlib`, and treat Python-level filtering as defense in depth. The primary
+containment boundary remains separate origin, dedicated Worker, fresh runtime,
+no secrets, strict messages, and hard Worker termination. Real tests that
+create several fresh Pyodide runtimes may need a larger per-test Vitest
+timeout; never confuse that test allowance with the production bot timeout.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

@@ -5,6 +5,7 @@
   "description": "Local JavaScript bot runner foundation using disposable QuickJS/WASM contexts.",
   "dependencies": {
     "@chessbots-arena/bot-api": "workspace:*",
+    "pyodide": "0.29.5",
     "quickjs-emscripten": "^0.32.0"
   },
   "devDependencies": {
