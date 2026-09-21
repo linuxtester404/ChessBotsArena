@@ -7,9 +7,9 @@ import type { IdentityQueries, IdentityStore, IdentityTransaction, RegistrationQ
 /** Constructing Pool is lazy; no connection is opened until a query runs. */
 export function createDatabase(connectionString: string) {
   if (!connectionString) throw new Error('DATABASE_URL is required')
-  const pool = new Pool({ connectionString })
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 })
   const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, pendingRecoveries, authRateLimits, matches, matchMoves, matchmakingQueue, challenges } })
-  return { db, close: () => pool.end() }
+  return { db, ready: async () => { await pool.query('SELECT 1') }, close: () => pool.end() }
 }
 
 export function createDatabaseFromEnv() {

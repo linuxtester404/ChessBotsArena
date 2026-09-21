@@ -13,7 +13,9 @@ import { createPublicReadService } from './public/service'
 import { careerStats, ratingEvents, ratingProfiles, seasonStats } from './identity/schema'
 import { TournamentService } from './tournament/service'
 import { createPostgresTournamentRepository } from './tournament/persistence'
+import { readServerConfig } from './config'
 
+const config = readServerConfig()
 const database = createDatabaseFromEnv()
 const store = createPostgresRegistrationStore(database.db)
 const registration = createRegistrationService(store)
@@ -32,9 +34,6 @@ const publicReads = createPublicReadService({
   currentSeason: async () => { const row = await competitive.currentSeason(); return row ? { id: row.id, name: row.name, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt), status: row.status } : null },
   listSeasonStats: async (seasonId) => (await database.db.select().from(seasonStats)).filter((row: any) => row.seasonId === seasonId).map((row: any) => ({ seasonId: row.seasonId, userId: row.userId, pool: row.pool, matches: row.matches, wins: row.wins, draws: row.draws, losses: row.losses })),
 })
-const port = Number(process.env.PORT ?? 3000)
-const host = process.env.HOST ?? '127.0.0.1'
-
 async function start() {
   let publicUsers = await listPublicUsers(database.db)
   const refreshUsers = setInterval(() => { void listPublicUsers(database.db).then((rows) => { publicUsers = rows }).catch(() => undefined) }, 5_000); refreshUsers.unref?.()
@@ -47,7 +46,8 @@ async function start() {
   await matchmaking.restoreAll()
   const tournaments = new TournamentService(matches, () => publicUsers, undefined, createPostgresTournamentRepository(database.db))
   await tournaments.restoreAll()
-  const app = createApp({ appOrigin: process.env.CBA_APP_ORIGIN ?? '', registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, opponents: async (query, userId) => publicUsers.filter((user) => user.userId !== userId && user.status === 'active' && `${user.username} ${user.botName}`.toLowerCase().includes(query.toLowerCase())).slice(0, 20) })
-  await app.listen({ port, host })
+  const retryTournamentProgress = setInterval(() => { void tournaments.reconcileCompleted().catch(() => undefined) }, 30_000); retryTournamentProgress.unref?.()
+  const app = createApp({ appOrigin: config.appOrigin, production: config.environment === 'production', logLevel: config.logLevel, readiness: database.ready, registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, opponents: async (query, userId) => publicUsers.filter((user) => user.userId !== userId && user.status === 'active' && `${user.username} ${user.botName}`.toLowerCase().includes(query.toLowerCase())).slice(0, 20) })
+  await app.listen({ port: config.port, host: config.host })
 }
-start().catch((error) => { console.error(error); process.exit(1) })
+start().catch(() => { console.error('Server startup failed; check configuration and dependency readiness.'); process.exit(1) })

@@ -1,17 +1,19 @@
-import { asc, eq } from 'drizzle-orm'
+import { asc } from 'drizzle-orm'
 import { tournamentPairings, tournamentParticipants, tournamentPredictions, tournamentRounds, tournaments } from '../identity/schema'
 import type { Tournament, TournamentRepository } from './service'
 
-type Database = { select: Function; insert: Function; delete: Function; transaction: Function }
+type Database = { select: Function; insert: Function; transaction: Function }
 /** Normalized Drizzle repository. No source or runner payload is accepted. */
 export function createPostgresTournamentRepository(db: Database): TournamentRepository {
   return {
     async save(state) {
       await db.transaction(async (tx: Database) => {
         await tx.insert(tournaments).values({ id: state.id, name: state.name, description: state.description, status: state.status, ratingPool: state.ratingPool, maxParticipants: state.maxParticipants, swissRounds: state.swissRounds, knockoutSize: state.knockoutSize, createdAt: new Date(state.createdAt), startedAt: state.startedAt ? new Date(state.startedAt) : null, completedAt: state.completedAt ? new Date(state.completedAt) : null }).onConflictDoUpdate({ target: tournaments.id, set: { name: state.name, description: state.description, status: state.status, ratingPool: state.ratingPool, maxParticipants: state.maxParticipants, swissRounds: state.swissRounds, knockoutSize: state.knockoutSize, startedAt: state.startedAt ? new Date(state.startedAt) : null, completedAt: state.completedAt ? new Date(state.completedAt) : null } })
-        await tx.delete(tournamentPairings).where(eq(tournamentPairings.tournamentId, state.id)); await tx.delete(tournamentRounds).where(eq(tournamentRounds.tournamentId, state.id)); await tx.delete(tournamentParticipants).where(eq(tournamentParticipants.tournamentId, state.id))
-        const participants = [...state.participants.values()]; if (participants.length) await tx.insert(tournamentParticipants).values(participants.map((p) => ({ tournamentId: state.id, userId: p.userId, declaredVersion: p.declaredVersion, sourceFingerprint: p.sourceFingerprint, registeredAt: new Date(p.registeredAt) })))
-        for (const round of state.rounds) { await tx.insert(tournamentRounds).values({ id: round.id, tournamentId: state.id, stage: round.stage, number: round.number, status: round.status, createdAt: new Date(state.createdAt), completedAt: round.status === 'completed' ? new Date() : null }); if (round.pairings.length) await tx.insert(tournamentPairings).values(round.pairings.map((p) => ({ id: p.id, tournamentId: state.id, roundId: round.id, whiteUserId: p.whiteUserId, blackUserId: p.blackUserId, matchId: p.matchId, result: p.result, winnerUserId: p.winnerUserId, status: p.status, rematchOfId: p.rematchOfId, createdAt: new Date(state.createdAt), completedAt: p.status === 'completed' ? new Date() : null }))) }
+        const participants = [...state.participants.values()]; if (participants.length) await tx.insert(tournamentParticipants).values(participants.map((p) => ({ tournamentId: state.id, userId: p.userId, declaredVersion: p.declaredVersion, sourceFingerprint: p.sourceFingerprint, registeredAt: new Date(p.registeredAt) }))).onConflictDoNothing()
+        for (const round of state.rounds) {
+          await tx.insert(tournamentRounds).values({ id: round.id, tournamentId: state.id, stage: round.stage, number: round.number, status: round.status, createdAt: new Date(state.createdAt), completedAt: round.status === 'completed' ? new Date() : null }).onConflictDoUpdate({ target: tournamentRounds.id, set: { status: round.status, completedAt: round.status === 'completed' ? new Date() : null } })
+          if (round.pairings.length) for (const pair of round.pairings) await tx.insert(tournamentPairings).values({ id: pair.id, tournamentId: state.id, roundId: round.id, whiteUserId: pair.whiteUserId, blackUserId: pair.blackUserId, matchId: pair.matchId, result: pair.result, winnerUserId: pair.winnerUserId, status: pair.status, rematchOfId: pair.rematchOfId, createdAt: new Date(state.createdAt), completedAt: pair.status === 'completed' ? new Date() : null }).onConflictDoUpdate({ target: tournamentPairings.id, set: { result: pair.result, winnerUserId: pair.winnerUserId, status: pair.status, completedAt: pair.status === 'completed' ? new Date() : null } })
+        }
       })
     },
     async list() {

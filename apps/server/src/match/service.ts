@@ -45,6 +45,16 @@ export class MatchService {
     void this.persist(match)
     return id
   }
+  /** Tournament scheduling waits for the match row before inserting its FK. */
+  async createDurable(whiteId: string, blackId: string, classification: { mode: 'ranked' | 'unranked'; ratingPool: RatingPool | null }): Promise<string> {
+    const id = this.create(whiteId, blackId, undefined, classification)
+    try { await this.persistenceQueues.get(id) } catch (error) { this.matches.delete(id); throw error }
+    return id
+  }
+  /** Keep prediction cutoff checks and writes ordered with move submissions. */
+  async withState<T>(id: string, work: (state: PublicMatchState) => Promise<T>): Promise<T> {
+    return this.queue(id, (match) => work(this.publicState(match)))
+  }
   async restoreAll() {
     for (const snapshot of await this.repository?.listAll() ?? []) this.restore(snapshot)
   }

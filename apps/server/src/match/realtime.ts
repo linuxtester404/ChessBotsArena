@@ -7,10 +7,14 @@ import { MatchService } from './service'
 import { MatchmakingError, MatchmakingService } from './matchmaking'
 
 const COOKIE = '__Host-cba_session'
+const MAX_SPECTATORS_PER_MATCH = 200
+const MAX_PARTICIPANT_SOCKETS = 500
+const MAX_PLAY_SOCKETS_PER_ACCOUNT = 5
 type ClientSocket = { socket: WebSocket; userId: string; matchId: string; joined: boolean }
 const send = (socket: WebSocket, message: ServerMessage) => { if (socket.readyState === socket.OPEN) { try { socket.send(JSON.stringify(message)) } catch { /* connection closed during send */ } } }
+const heartbeat = (socket: WebSocket) => { let alive = true; socket.on('pong', () => { alive = true }); const timer = setInterval(() => { if (socket.readyState !== socket.OPEN) return; if (!alive) { socket.terminate(); return }; alive = false; socket.ping() }, 30_000); timer.unref?.(); socket.on('close', () => clearInterval(timer)) }
 
-export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin: string; session?: SessionHttpService; matches: MatchService; matchmaking?: MatchmakingService }) {
+export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin: string; session?: SessionHttpService; matches: MatchService; matchmaking?: MatchmakingService; spectatable?: (matchId: string) => boolean }) {
   app.register(websocket, { options: { maxPayload: 4096 } })
   const sockets = new Set<ClientSocket>()
   const spectatorSockets = new Map<string, Set<WebSocket>>()
@@ -28,9 +32,11 @@ export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin
   options.matchmaking?.subscribe(({ userId, message }) => { for (const socket of playSockets.get(userId) ?? []) send(socket, message) })
   app.after(() => {
   app.get<{ Params: { id: string } }>('/spectate/:id/ws', { websocket: true, preValidation: async (request, reply) => {
-    if (request.headers.origin !== options.appOrigin || !options.matches.state(request.params.id)) return reply.code(403).send({ error: 'forbidden' })
+    if (request.headers.origin !== options.appOrigin || !options.spectatable?.(request.params.id) || !options.matches.state(request.params.id)) return reply.code(403).send({ error: 'forbidden' })
   } }, (socket, request) => {
     const matchId = request.params.id; const set = spectatorSockets.get(matchId) ?? new Set<WebSocket>(); set.add(socket); spectatorSockets.set(matchId, set)
+    if (set.size > MAX_SPECTATORS_PER_MATCH) { set.delete(socket); socket.close(1008); return }
+    heartbeat(socket)
     const state = options.matches.state(matchId); if (state) send(socket, { type: 'spectator-state', state })
     let started = Date.now(), count = 0
     socket.on('message', (raw) => {
@@ -56,7 +62,9 @@ export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin
     const matchId = request.params.id
     const userId = (request as typeof request & { matchUserId: string }).matchUserId
     const client: ClientSocket = { socket, userId, matchId, joined: false }
+    if (sockets.size >= MAX_PARTICIPANT_SOCKETS) { socket.close(1008); return }
     sockets.add(client)
+    heartbeat(socket)
     let windowStarted = Date.now(); let messages = 0
     let pending = Promise.resolve()
     socket.on('message', (raw) => {
@@ -97,10 +105,15 @@ export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin
   } }, (socket, request) => {
     const userId = (request as typeof request & { playUserId: string }).playUserId
     const set = playSockets.get(userId) ?? new Set<WebSocket>(); set.add(socket); playSockets.set(userId, set)
+    if (set.size > MAX_PLAY_SOCKETS_PER_ACCOUNT) { set.delete(socket); socket.close(1008); return }
+    heartbeat(socket)
     options.matchmaking!.connected(userId)
     send(socket, options.matchmaking!.state(userId))
     let pending = Promise.resolve()
+    let windowStarted = Date.now(); let messages = 0
     socket.on('message', (raw) => {
+      const now = Date.now(); if (now - windowStarted >= 1000) { windowStarted = now; messages = 0 }
+      if (++messages > 30) { send(socket, { type: 'protocol-error', code: 'rate-limited' }); socket.close(1008); return }
       pending = pending.then(async () => {
         if (socket.readyState !== socket.OPEN) return
         const message = parseClientMessage(raw.toString())

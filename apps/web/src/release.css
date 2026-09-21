@@ -1,0 +1,7 @@
+.public-page.card{max-width:760px;margin:32px auto;padding:clamp(20px,4vw,40px);line-height:1.65}
+.public-page.card h1{margin-top:0}
+.public-page.card h2{margin-top:1.5em}
+.app-legal{margin-top:40px;color:#89a8ba;font-size:13px}
+.app-legal a,.shell footer a{color:#8ee6fa}
+.replay-controls{flex-wrap:wrap}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8ee6fa;outline-offset:3px}

@@ -41,6 +41,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
           <button className="logout-button" type="button" disabled={busy} onClick={logout}>{busy ? 'Signing out…' : 'Logout'}</button>
         </header>
         {children}
+        <footer className="app-legal"><Link to="/rules">Rules</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/help">Help</Link></footer>
       </section>
     </main>
   )

@@ -22,4 +22,5 @@ export const publicApi = {
   tournament: (id: string) => request<Tournament>(`/tournaments/${encodeURIComponent(id)}`),
   registerTournament: (id: string, declaredVersion = '', sourceFingerprint = '') => request<Tournament>(`/tournaments/${encodeURIComponent(id)}/register`, { method: 'POST', body: JSON.stringify({ declaredVersion, sourceFingerprint }) }),
   predict: (matchId: string, prediction: 'white' | 'black') => request<{ matchId: string; prediction: 'white' | 'black'; locked: boolean }>(`/spectate/${encodeURIComponent(matchId)}/prediction`, { method: 'POST', body: JSON.stringify({ prediction }) }),
+  prediction: (matchId: string) => request<{ matchId: string; prediction: 'white' | 'black' | null; locked: boolean; outcome: 'correct' | 'incorrect' | 'no-winner' | null }>(`/spectate/${encodeURIComponent(matchId)}/prediction`),
 }

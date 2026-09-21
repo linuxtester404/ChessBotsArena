@@ -44,9 +44,11 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 
 ## Current checkpoint
 
-Phase 8 tournaments and spectator system is the current checkpoint after Phase 7 commit `b61a98b9e791993a871004e9e34145bbc981510b`, tagged `phase-7-history-replay-profiles-leaderboards`. Phase 8 adds durable normalized tournament records, deterministic Swiss and knockout progression, authenticated pre-first-move predictions, public read-only spectator transport, bounded fixed reactions, and tournament pages. Official matches still use the existing server-authoritative match and rating paths. Bot source remains local; wagering, coins, chat, and public source remain out of scope.
+Phase 9 production launch hardening is the current work after the Phase 8 tournament and spectator checkpoint. It adds fail-closed production configuration, release security boundaries, operational runbooks, CI validation, public policy/help pages, and regression coverage. It creates a release candidate only; deployment, hosting choices, legal approval, and production secrets remain separate gates.
 
 Tournament integrity lessons: persist tournaments, participants, rounds, and pairings through a repository boundary and restore them before accepting new progression; derive standings from durable pairing results and preserve match IDs/rematch links. Prediction ownership uses authenticated accounts, accepts only white/black, allows changes only before the first authoritative move, and never affects match state, rating, or runner input. Spectator sockets must receive public state only and must never receive turn correlations or accept BotMove proposals.
+
+Production lessons: validate all critical environment inputs before constructing services; app and runner origins must be exact HTTPS origins on separate hostnames. Public spectator transport is limited to active official tournament pairings. Await tournament and authoritative match persistence before publishing successful state, and reconcile durable completion after restart. Logs contain route templates, status, latency and request IDs only—never URLs, queries, headers, bodies, IPs, credentials, source, or database errors. Keep proxy trust disabled until an exact deployment topology is reviewed. A release tag requires tests, build, diff review, dependency triage, migration/restore evidence, and completion of the production smoke checklist.
 
 ## Competitive technical defaults (provisional)
 

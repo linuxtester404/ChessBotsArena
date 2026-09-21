@@ -1,49 +1,23 @@
-# ChessBots Arena — Production
+# ChessBots Arena
 
-Multiplayer bot-management chess game. Humans own and manage bots; bots make the moves.
+ChessBots Arena is a privacy-first multiplayer platform for autonomous JavaScript and Python chess bots. The server owns chess legality, clocks, results, ratings, matchmaking and tournament progression. Bot source stays in the browser and runs through a separate-origin sandboxed iframe and dedicated QuickJS or Pyodide Worker.
 
-This is the production repository foundation (pnpm monorepo). It currently contains
-only the approved workspace skeleton and minimal bootstrap applications — no gameplay,
-authentication, database schema, matchmaking, ratings, match engine, or runner
-integration is implemented yet.
+## Workspace
 
-## Approved V1 stack
+- `apps/web`: React UI, local runner bridge and public pages
+- `apps/server`: Fastify API, realtime service, PostgreSQL persistence and Drizzle migrations
+- `apps/runner`: isolated JavaScript and Python browser runtime
+- `packages/*`: bot API, chess rules, realtime protocol and shared contracts
 
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, React Router, Zustand, react-chessboard
-- **Backend:** Node.js, TypeScript, Fastify, WebSocket transport (transport package chosen in the realtime phase), JSON protocol
-- **Database:** PostgreSQL + Drizzle ORM (schema/driver/provider decisions deferred to the database phase)
-- **Runner direction:** QuickJS/WASM, Pyodide, separate runner origin, sandboxed iframe, dedicated Workers (integration comes later)
+Node.js 22+ and the Corepack-managed pnpm version in `package.json` are required.
 
-## Workspace layout
-
-```
-apps/
-  web/                React + Vite application (minimal placeholder)
-  server/             Node.js + Fastify API (GET /health only)
-  runner/             Browser-runner shell (integration later)
-packages/
-  protocol/           Shared protocol definitions (placeholder)
-  chess-core/         Chess rules core (placeholder)
-  shared/             Shared utilities (placeholder)
-  bot-api/            Bot API contract (placeholder)
+```text
+corepack pnpm install --frozen-lockfile
+corepack pnpm typecheck
+corepack pnpm test
+corepack pnpm build
 ```
 
-## Requirements
+Copy `.env.example` into deployment configuration and replace placeholders through a secret manager. Production startup fails if critical configuration is missing or unsafe. The app and runner must use separate HTTPS hostnames.
 
-- Node.js >= 22
-- pnpm pinned via the `packageManager` field in `package.json` (use Corepack: `corepack enable`)
-
-## Scripts (root)
-
-| Script | Purpose |
-| --- | --- |
-| `pnpm build` | Build all workspaces |
-| `pnpm typecheck` | Typecheck all workspaces |
-| `pnpm test` | Run workspace tests (where present) |
-| `pnpm lint` | Lint workspaces (where configured) |
-| `pnpm dev` | Start web + server dev servers (not used for validation) |
-
-## Status
-
-Foundation only. Feature implementation starts in a later phase; do not add
-features, schema, protocol, or sandbox configuration ahead of the approved plan.
+Release, security, migration, backup, incident and smoke procedures are in `docs/production`. This repository is a release candidate; it does not deploy infrastructure.

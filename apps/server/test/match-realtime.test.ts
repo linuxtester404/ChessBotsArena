@@ -3,6 +3,7 @@ import type { WebSocket } from 'ws'
 import { createApp } from '../src/app'
 import { MatchService } from '../src/match/service'
 import { MatchmakingService } from '../src/match/matchmaking'
+import { TournamentService } from '../src/tournament/service'
 
 const origin = 'https://app.example.test'
 const publicUsers = [{ userId: 'white-user', username: 'white', botName: 'white-bot', status: 'active' }, { userId: 'black-user', username: 'black', botName: 'black-bot', status: 'active' }]
@@ -33,6 +34,33 @@ it('authenticates exact origin and participant before WebSocket upgrade', async 
   await expect(app.injectWS(`/matches/${id}/ws`, { headers: { origin, cookie: '__Host-cba_session=invalid' } })).rejects.toThrow()
   await expect(app.injectWS(`/matches/${id}/ws`, { headers: { origin: 'https://other.test', cookie: '__Host-cba_session=white' } })).rejects.toThrow()
   await expect(app.injectWS(`/matches/${id}/ws`, { headers: { origin, cookie: '__Host-cba_session=outsider' } })).rejects.toThrow()
+})
+
+it('keeps private matches off the public spectator transport', async () => {
+  const { app, id } = fixture(); opened.push(app); await app.ready()
+  await expect(app.injectWS(`/spectate/${id}/ws`, { headers: { origin } })).rejects.toThrow()
+})
+
+it('allows read-only spectator state for an active tournament pairing', async () => {
+  const matches = new MatchService(undefined, undefined, undefined, false)
+  const users = publicUsers
+  const tournaments = new TournamentService(matches, () => users)
+  const event = await tournaments.create({ name: 'Public event', ratingPool: 'blitz', maxParticipants: 2, knockoutSize: 2 })
+  await tournaments.openRegistration(event.id)
+  await tournaments.register(event.id, 'white-user')
+  await tournaments.register(event.id, 'black-user')
+  await tournaments.start(event.id)
+  const matchId = tournaments.detail(event.id).rounds[0]!.pairings[0]!.matchId!
+  const app = createApp({ appOrigin: origin, matches, tournaments }); opened.push(app); await app.ready()
+  await expect(app.injectWS(`/spectate/${matchId}/ws`, { headers: { origin: 'https://other.test' } })).rejects.toThrow()
+  const socket = await app.injectWS(`/spectate/${matchId}/ws`, { headers: { origin } })
+  const client = observe(socket)
+  await matches.connect(matchId, 'white-user')
+  expect((await client.wait('spectator-state')).state.matchId).toBe(matchId)
+  client.send({ type: 'submit-move', matchId, sequence: 0, turnId: 'fake', move: { from: 'e2', to: 'e4' } })
+  expect((await client.wait('protocol-error')).code).toBe('malformed')
+  expect(matches.state(matchId)?.history).toHaveLength(0)
+  socket.terminate()
 })
 
 it('joins two participants, sends authoritative turns, rejects stale and malformed proposals, and resyncs', async () => {

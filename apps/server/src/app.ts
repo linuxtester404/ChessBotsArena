@@ -34,6 +34,9 @@ export interface RecoveryRateLimiter { allow(ip: string): Promise<boolean> }
 
 export function createApp(options: {
   appOrigin: string
+  production?: boolean
+  logLevel?: 'silent' | 'error' | 'info'
+  readiness?: () => Promise<void>
   registration: RegistrationHttpService
   session?: SessionHttpService
   loginRateLimiter?: LoginRateLimiter
@@ -49,12 +52,26 @@ export function createApp(options: {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
   const app = Fastify({ logger: false, bodyLimit: 2048 })
   app.register(cookie)
-  if (options.matches) registerMatchRealtime(app, { appOrigin: options.appOrigin, session: options.session, matches: options.matches, matchmaking: options.matchmaking })
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('x-content-type-options', 'nosniff')
+    reply.header('referrer-policy', 'no-referrer')
+    reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()')
+    reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    reply.header('x-frame-options', 'DENY')
+    if (options.production) reply.header('strict-transport-security', 'max-age=31536000')
+    return payload
+  })
+  app.addHook('onResponse', async (request, reply) => {
+    if (options.logLevel !== 'info' || request.routeOptions.url === '/health' || request.routeOptions.url === '/ready') return
+    // Never log query strings, URLs, headers, cookies, bodies, IPs, or errors.
+    console.info(JSON.stringify({ event: 'http', requestId: request.id, route: request.routeOptions.url ?? 'unmatched', status: reply.statusCode, elapsedMs: Math.round(reply.elapsedTime) }))
+  })
+  if (options.matches) registerMatchRealtime(app, { appOrigin: options.appOrigin, session: options.session, matches: options.matches, matchmaking: options.matchmaking, spectatable: (id) => options.tournaments?.isSpectatable(id) ?? false })
   app.setErrorHandler((error, _request, reply) => {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
       return reply.headers({ 'cache-control': 'no-store' }).code(413).send({ error: 'payload_too_large' })
     }
-    reply.code(500).send({ error: 'registration_unavailable' })
+    reply.headers({ 'cache-control': 'no-store' }).code(500).send({ error: 'service_unavailable' })
   })
 
   const registrationCookie = {
@@ -76,6 +93,11 @@ export function createApp(options: {
   const noStore = { 'cache-control': 'no-store' }
 
   app.get('/health', async () => ({ status: 'ok' }))
+  app.get('/ready', async (_request, reply) => {
+    reply.headers(noStore)
+    if (!options.readiness) return reply.code(503).send({ status: 'unavailable' })
+    try { await options.readiness(); return { status: 'ready' } } catch { return reply.code(503).send({ status: 'unavailable' }) }
+  })
 
   app.post('/auth/register/start', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
@@ -290,6 +312,13 @@ export function createApp(options: {
     const body = request.body
     if (!options.tournaments || !isPredictionBody(body)) return reply.code(400).send({ error: 'invalid_request' })
     try { return await options.tournaments.predict(request.params.matchId, identity.id, body.prediction) } catch (error) { if (error instanceof TournamentError) return reply.code(error.code === 'not_found' ? 404 : 400).send({ error: error.code }); throw error }
+  })
+  app.get<{ Params: { matchId: string } }>('/spectate/:matchId/prediction', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]; const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.tournaments) return reply.code(503).send({ error: 'unavailable' })
+    try { return options.tournaments.prediction(request.params.matchId, identity.id) } catch (error) { if (error instanceof TournamentError) return reply.code(404).send({ error: 'not_found' }); throw error }
   })
 
   app.get('/api/opponents', async (request, reply) => {
