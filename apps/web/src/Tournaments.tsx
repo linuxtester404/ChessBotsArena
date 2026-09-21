@@ -1,0 +1,19 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { ApiError, publicApi, type Tournament } from './api'
+import { Shell } from './App'
+
+export function Tournaments() {
+  const [items, setItems] = useState<Tournament[]>([]); const [error, setError] = useState('')
+  useEffect(() => { void publicApi.tournaments().then((value) => setItems(value.items)).catch(() => setError('Tournaments are unavailable.')) }, [])
+  return <Shell><main className="public-page"><header className="page-heading"><p className="eyebrow">OFFICIAL COMPETITION</p><h1>Tournaments</h1><p>Swiss rounds lead into a knockout bracket. Official tournament matches use the authoritative ranked match engine.</p></header>{error ? <p role="alert" className="error">{error}</p> : <section className="match-list">{items.length ? items.map((item) => <article className="match-row" key={item.id}><div><p className="eyebrow">{item.status} · {item.ratingPool}</p><h2><Link to={`/tournaments/${item.id}`}>{item.name}</Link></h2><p>{item.description || 'Official Swiss and knockout event'} · {item.participants.length}/{item.maxParticipants} entered</p></div><Link className="button" to={`/tournaments/${item.id}`}>View event</Link></article>) : <section className="empty-state"><h2>No tournaments yet</h2><p>The next official event will appear here.</p></section>}</section>}</main></Shell>
+}
+export function TournamentDetail({ authenticated }: { authenticated: boolean }) {
+  const { tournamentId = '' } = useParams(); const [event, setEvent] = useState<Tournament | null>(null); const [error, setError] = useState(''); const [busy, setBusy] = useState(false)
+  const load = () => publicApi.tournament(tournamentId).then(setEvent).catch(() => setError('This tournament is unavailable.'))
+  useEffect(() => { void load() }, [tournamentId])
+  if (error) return <Shell><section className="empty-state"><h1>Tournament unavailable</h1><p>{error}</p></section></Shell>
+  if (!event) return <Shell><p className="loading">Loading tournament…</p></Shell>
+  const register = async () => { setBusy(true); try { await publicApi.registerTournament(event.id); await load() } catch (cause) { setError(cause instanceof ApiError ? cause.code : 'Registration failed.') } finally { setBusy(false) } }
+  return <Shell><main className="public-page"><Link className="back-link" to="/tournaments">← All tournaments</Link><header className="page-heading"><p className="eyebrow">{event.status} · {event.ratingPool} · Swiss → knockout</p><h1>{event.name}</h1><p>{event.description || 'Official tournament competition.'}</p>{event.status === 'registration' && <button className="button primary" disabled={!authenticated || busy} onClick={register}>{busy ? 'Entering…' : authenticated ? 'Enter tournament' : 'Sign in to enter'}</button>}<p className="muted">Community Mode records a declared version label and non-reconstructive fingerprint only. It cannot prove source immutability; verified tournaments require future trusted compute.</p></header><section className="profile-grid"><section className="card"><h2>Standings</h2><ol className="compact-list">{event.standings.map((entry) => <li key={entry.userId}><span>#{entry.position} <Link to={`/bots/${entry.userId}`}>{entry.botName}</Link></span><b>{entry.points} pts · {entry.buchholz} BH</b></li>)}</ol></section><section className="card"><h2>Rounds & bracket</h2>{event.rounds.map((round) => <section key={round.id}><h3>{round.stage} round {round.number}</h3><ul className="compact-list">{round.pairings.map((pair) => <li key={pair.id}><span>{pair.whiteUserId} vs {pair.blackUserId ?? 'bye'} · {pair.status}</span>{pair.matchId && <Link to={pair.status === 'active' ? `/spectate/${pair.matchId}` : `/matches/${pair.matchId}`}>{pair.status === 'active' ? 'Spectate' : 'Replay'}</Link>}</li>)}</ul></section>)}</section></section></main></Shell>
+}

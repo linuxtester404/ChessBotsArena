@@ -31,6 +31,8 @@ export type ServerMessage =
   | { type: 'move-rejected'; matchId: string; sequence: number; code: 'stale' | 'illegal' | 'unauthorized' | 'inactive' }
   | { type: 'match-completed'; state: PublicMatchState }
   | { type: 'participant-connection-state'; matchId: string; sequence: number; connections: { white: boolean; black: boolean } }
+  | { type: 'spectator-state'; state: PublicMatchState }
+  | { type: 'spectator-reaction-counts'; matchId: string; counts: Record<'applause' | 'fire' | 'wow' | 'gg', number> }
   | { type: 'protocol-error'; code: 'malformed' | 'unauthorized' | 'unknown-match' | 'rate-limited' }
 
 export type PublicOpponent = { userId: string; username: string; botName: string }
@@ -54,6 +56,15 @@ const matchState = (value: unknown): value is PublicMatchState => {
   if (!timestamp(value.createdAt) || (value.startedAt !== null && !timestamp(value.startedAt)) || (value.completedAt !== null && !timestamp(value.completedAt))) return false
   if (!Array.isArray(value.history) || value.history.length > 1000) return false
   return value.history.every((entry: unknown) => record(entry) && exact(entry, ['ply', 'move', 'fen', 'at', 'clocks', 'sequence']) && seq(entry.ply) && validateBotMove(entry.move).ok && typeof entry.fen === 'string' && entry.fen.length <= 256 && typeof entry.at === 'string' && entry.at.length <= 64 && clocks(entry.clocks) && seq(entry.sequence))
+}
+export type SpectatorClientMessage = { type: 'spectator-join'; matchId: string } | { type: 'spectator-reaction'; matchId: string; reaction: 'applause' | 'fire' | 'wow' | 'gg' }
+export function parseSpectatorClientMessage(raw: unknown): SpectatorClientMessage | null {
+  if (typeof raw !== 'string' || raw.length > 512) return null
+  let value: unknown; try { value = JSON.parse(raw) } catch { return null }
+  if (!record(value) || !id(value.matchId)) return null
+  if (value.type === 'spectator-join' && exact(value, ['type', 'matchId'])) return value as SpectatorClientMessage
+  if (value.type === 'spectator-reaction' && exact(value, ['type', 'matchId', 'reaction']) && ['applause', 'fire', 'wow', 'gg'].includes(String(value.reaction))) return value as SpectatorClientMessage
+  return null
 }
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (typeof raw !== 'string' || raw.length > 4096) return null
@@ -87,6 +98,8 @@ export function isServerMessage(value: unknown): value is ServerMessage {
   if (value.type === 'move-rejected') return exact(value, ['type', 'matchId', 'sequence', 'code']) && id(value.matchId) && seq(value.sequence) && ['stale', 'illegal', 'unauthorized', 'inactive'].includes(String(value.code))
   if (value.type === 'match-state' || value.type === 'match-completed') return exact(value, ['type', 'state']) && matchState(value.state)
   if (value.type === 'participant-connection-state') return exact(value, ['type', 'matchId', 'sequence', 'connections']) && id(value.matchId) && seq(value.sequence) && connectionState(value.connections)
+  if (value.type === 'spectator-state') return exact(value, ['type', 'state']) && matchState(value.state)
+  if (value.type === 'spectator-reaction-counts') return exact(value, ['type', 'matchId', 'counts']) && id(value.matchId) && record(value.counts) && exact(value.counts, ['applause', 'fire', 'wow', 'gg']) && Object.values(value.counts).every((count) => seq(count))
   return false
 }
 

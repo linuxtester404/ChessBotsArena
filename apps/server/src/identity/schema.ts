@@ -248,3 +248,60 @@ export const careerStats = pgTable('career_stats', {
   draws: integer('draws').notNull().default(0),
   losses: integer('losses').notNull().default(0),
 })
+
+// Tournament records deliberately store declared metadata only. Bot source, files,
+// paths, and runner payloads never cross this persistence boundary.
+export const tournaments = pgTable('tournaments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  status: text('status').notNull().default('draft'),
+  ratingPool: text('rating_pool').notNull(),
+  maxParticipants: integer('max_participants').notNull(),
+  swissRounds: integer('swiss_rounds').notNull(),
+  knockoutSize: integer('knockout_size').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  registrationOpenedAt: timestamp('registration_opened_at', { withTimezone: true }),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => [check('tournaments_status_check', sql`${table.status} IN ('draft', 'registration', 'active', 'completed', 'cancelled')`), check('tournaments_pool_check', sql`${table.ratingPool} IN ('blitz', 'rapid', 'long')`), check('tournaments_capacity_check', sql`${table.maxParticipants} BETWEEN 2 AND 64`)])
+
+export const tournamentParticipants = pgTable('tournament_participants', {
+  tournamentId: uuid('tournament_id').notNull().references(() => tournaments.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  declaredVersion: text('declared_version').notNull().default(''),
+  sourceFingerprint: text('source_fingerprint').notNull().default(''),
+  registeredAt: timestamp('registered_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.tournamentId, table.userId], name: 'tournament_participants_pk' }), index('tournament_participants_user_idx').on(table.userId)])
+
+export const tournamentRounds = pgTable('tournament_rounds', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tournamentId: uuid('tournament_id').notNull().references(() => tournaments.id, { onDelete: 'cascade' }),
+  stage: text('stage').notNull(),
+  number: integer('number').notNull(),
+  status: text('status').notNull().default('pending'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => [uniqueIndex('tournament_rounds_stage_number_idx').on(table.tournamentId, table.stage, table.number), check('tournament_rounds_stage_check', sql`${table.stage} IN ('swiss', 'knockout')`)])
+
+export const tournamentPairings = pgTable('tournament_pairings', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tournamentId: uuid('tournament_id').notNull().references(() => tournaments.id, { onDelete: 'cascade' }),
+  roundId: uuid('round_id').notNull().references(() => tournamentRounds.id, { onDelete: 'cascade' }),
+  whiteUserId: uuid('white_user_id').notNull().references(() => users.id),
+  blackUserId: uuid('black_user_id').references(() => users.id),
+  matchId: uuid('match_id').references(() => matches.id),
+  result: text('result'),
+  winnerUserId: uuid('winner_user_id').references(() => users.id),
+  status: text('status').notNull().default('pending'),
+  rematchOfId: uuid('rematch_of_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => [uniqueIndex('tournament_pairings_match_idx').on(table.matchId), index('tournament_pairings_tournament_round_idx').on(table.tournamentId, table.roundId), check('tournament_pairings_status_check', sql`${table.status} IN ('pending', 'active', 'completed', 'bye', 'rematch')`)])
+
+export const tournamentPredictions = pgTable('tournament_predictions', {
+  matchId: uuid('match_id').notNull().references(() => matches.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  side: text('side').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.matchId, table.userId], name: 'tournament_predictions_pk' }), check('tournament_predictions_side_check', sql`${table.side} IN ('white', 'black')`)])

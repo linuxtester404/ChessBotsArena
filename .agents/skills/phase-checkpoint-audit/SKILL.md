@@ -91,6 +91,20 @@ local paths, and runner metadata. Test malformed history, deleted identities,
 private unranked access, public ranked detail, pending rating display, and
 responsive accessible replay controls.
 
+For tournament and spectator phases, keep pairing rules in a domain service and
+persist the normalized tournament, participant, round, and pairing records
+through an explicit repository. Restore before scheduling progression so a
+restart cannot duplicate rounds, byes, matches, rematches, or advancement.
+Official pairings must call the existing authoritative MatchService and consume
+its durable completion snapshots. Community bot metadata may include only a
+bounded declared version and non-reconstructive fingerprint; never persist bot
+source. Public spectator transport is a separate read-only channel: exact
+origin, bounded fixed reactions, no participant turn requests, and no BotMove
+acceptance. Predictions are authenticated white/black selections, changeable
+only before the first authoritative move; derive lock state from server history,
+keep one row per account and match, and never expose money, odds, rewards, or
+prediction data to the match engine.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

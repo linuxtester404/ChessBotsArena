@@ -1,7 +1,7 @@
 import websocket from '@fastify/websocket'
 import type { FastifyInstance } from 'fastify'
 import type { WebSocket } from 'ws'
-import { parseClientMessage, type ServerMessage } from '@chessbots-arena/protocol'
+import { parseClientMessage, parseSpectatorClientMessage, type ServerMessage } from '@chessbots-arena/protocol'
 import type { SessionHttpService } from '../app'
 import { MatchService } from './service'
 import { MatchmakingError, MatchmakingService } from './matchmaking'
@@ -13,12 +13,36 @@ const send = (socket: WebSocket, message: ServerMessage) => { if (socket.readySt
 export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin: string; session?: SessionHttpService; matches: MatchService; matchmaking?: MatchmakingService }) {
   app.register(websocket, { options: { maxPayload: 4096 } })
   const sockets = new Set<ClientSocket>()
+  const spectatorSockets = new Map<string, Set<WebSocket>>()
+  const reactions = new Map<string, Record<'applause' | 'fire' | 'wow' | 'gg', number>>()
   const playSockets = new Map<string, Set<WebSocket>>()
   options.matches.subscribe(({ matchId, side, message }) => {
     for (const client of sockets) if (client.joined && client.matchId === matchId && (!side || options.matches.sideFor(matchId, client.userId) === side)) send(client.socket, message)
+    // Public spectators receive only the authoritative public state/events; turn
+    // correlations and participant commands stay on the authenticated transport.
+    for (const socket of spectatorSockets.get(matchId) ?? []) {
+      if (message.type === 'match-state' || message.type === 'match-completed') send(socket, { type: 'spectator-state', state: message.state })
+      else if (message.type === 'move-accepted') send(socket, message)
+    }
   })
   options.matchmaking?.subscribe(({ userId, message }) => { for (const socket of playSockets.get(userId) ?? []) send(socket, message) })
   app.after(() => {
+  app.get<{ Params: { id: string } }>('/spectate/:id/ws', { websocket: true, preValidation: async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin || !options.matches.state(request.params.id)) return reply.code(403).send({ error: 'forbidden' })
+  } }, (socket, request) => {
+    const matchId = request.params.id; const set = spectatorSockets.get(matchId) ?? new Set<WebSocket>(); set.add(socket); spectatorSockets.set(matchId, set)
+    const state = options.matches.state(matchId); if (state) send(socket, { type: 'spectator-state', state })
+    let started = Date.now(), count = 0
+    socket.on('message', (raw) => {
+      const now = Date.now(); if (now - started >= 10_000) { started = now; count = 0 }
+      const message = parseSpectatorClientMessage(raw.toString())
+      if (!message || message.matchId !== matchId || ++count > 6) { send(socket, { type: 'protocol-error', code: 'malformed' }); return }
+      if (message.type !== 'spectator-reaction') { send(socket, { type: 'protocol-error', code: 'malformed' }); return }
+      const totals = reactions.get(matchId) ?? { applause: 0, fire: 0, wow: 0, gg: 0 }; totals[message.reaction]++; reactions.set(matchId, totals)
+      const event: ServerMessage = { type: 'spectator-reaction-counts', matchId, counts: { ...totals } }; for (const peer of set) send(peer, event)
+    })
+    socket.on('close', () => { set.delete(socket); if (!set.size) spectatorSockets.delete(matchId) })
+  })
   app.get<{ Params: { id: string } }>('/matches/:id/ws', {
     websocket: true,
     preValidation: async (request, reply) => {

@@ -44,7 +44,9 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 
 ## Current checkpoint
 
-Phase 7 match history, deterministic replay, public bot profiles, and leaderboards is the current checkpoint after the Phase 6 base `b76a40c340925f787a89986a7f3187e4cdda5ef6`, tagged `phase-6-ratings-ranks-seasons`. Phase 7 adds bounded authenticated history, public completed ranked match reads, server-validated replay data, public bot profiles, and deterministic current-rating leaderboards. Bot source remains local; tournaments, spectator mode, predictions, and reactions remain future work.
+Phase 8 tournaments and spectator system is the current checkpoint after Phase 7 commit `b61a98b9e791993a871004e9e34145bbc981510b`, tagged `phase-7-history-replay-profiles-leaderboards`. Phase 8 adds durable normalized tournament records, deterministic Swiss and knockout progression, authenticated pre-first-move predictions, public read-only spectator transport, bounded fixed reactions, and tournament pages. Official matches still use the existing server-authoritative match and rating paths. Bot source remains local; wagering, coins, chat, and public source remain out of scope.
+
+Tournament integrity lessons: persist tournaments, participants, rounds, and pairings through a repository boundary and restore them before accepting new progression; derive standings from durable pairing results and preserve match IDs/rematch links. Prediction ownership uses authenticated accounts, accepts only white/black, allows changes only before the first authoritative move, and never affects match state, rating, or runner input. Spectator sockets must receive public state only and must never receive turn correlations or accept BotMove proposals.
 
 ## Competitive technical defaults (provisional)
 

@@ -57,6 +57,13 @@
       "when": 1789954909910,
       "tag": "0007_optimal_sunfire",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1789958119253,
+      "tag": "0008_tired_magneto",
+      "breakpoints": true
     }
   ]
 }

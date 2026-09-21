@@ -8,6 +8,7 @@ import { registerMatchRealtime } from './match/realtime'
 import { MatchmakingService } from './match/matchmaking'
 import { createCompetitiveService } from './competitive/service'
 import { PublicReadError, type HistoryFilters, createPublicReadService } from './public/service'
+import { TournamentError, TournamentService } from './tournament/service'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -42,6 +43,7 @@ export function createApp(options: {
   matchmaking?: MatchmakingService
   competitive?: ReturnType<typeof createCompetitiveService>
   publicReads?: ReturnType<typeof createPublicReadService>
+  tournaments?: TournamentService
   opponents?: (query: string, userId: string) => Promise<readonly { userId: string; username: string; botName: string }[]>
 }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
@@ -255,6 +257,41 @@ export function createApp(options: {
     try { return await options.publicReads.leaderboard(pool, limit, typeof query.cursor === 'string' ? query.cursor : undefined) } catch (error) { if (error instanceof PublicReadError) return reply.code(400).send({ error: error.code }); throw error }
   })
 
+  app.get('/tournaments', async (_request, reply) => {
+    reply.headers(noStore)
+    if (!options.tournaments) return reply.code(503).send({ error: 'unavailable' })
+    return { items: options.tournaments.list() }
+  })
+
+  app.get<{ Params: { tournamentId: string } }>('/tournaments/:tournamentId', async (request, reply) => {
+    reply.headers(noStore)
+    if (!options.tournaments || !/^[0-9a-f-]{36}$/i.test(request.params.tournamentId)) return reply.code(404).send({ error: 'not_found' })
+    try { return options.tournaments.detail(request.params.tournamentId) } catch (error) { if (error instanceof TournamentError) return reply.code(404).send({ error: 'not_found' }); throw error }
+  })
+
+  app.post<{ Params: { tournamentId: string } }>('/tournaments/:tournamentId/register', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]; const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    const body = request.body
+    if (!options.tournaments || !isTournamentRegistrationBody(body)) return reply.code(400).send({ error: 'invalid_request' })
+    try { return await options.tournaments.register(request.params.tournamentId, identity.id, body.declaredVersion, body.sourceFingerprint) } catch (error) {
+      if (error instanceof TournamentError) return reply.code(error.code === 'not_found' ? 404 : error.code === 'duplicate' ? 409 : 400).send({ error: error.code })
+      throw error
+    }
+  })
+
+  app.post<{ Params: { matchId: string } }>('/spectate/:matchId/prediction', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]; const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    const body = request.body
+    if (!options.tournaments || !isPredictionBody(body)) return reply.code(400).send({ error: 'invalid_request' })
+    try { return await options.tournaments.predict(request.params.matchId, identity.id, body.prediction) } catch (error) { if (error instanceof TournamentError) return reply.code(error.code === 'not_found' ? 404 : 400).send({ error: error.code }); throw error }
+  })
+
   app.get('/api/opponents', async (request, reply) => {
     const token = request.cookies[SESSION_COOKIE]
     const identity = token && options.session ? await options.session.validateSession(token) : null
@@ -280,4 +317,10 @@ function isLoginBody(body: unknown): body is { loginId: string } {
 
 function isRecoveryBody(body: unknown): body is { recoveryKey: string } {
   return typeof body === 'object' && body !== null && typeof (body as { recoveryKey?: unknown }).recoveryKey === 'string'
+}
+function isTournamentRegistrationBody(body: unknown): body is { declaredVersion: string; sourceFingerprint: string } {
+  return typeof body === 'object' && body !== null && typeof (body as { declaredVersion?: unknown }).declaredVersion === 'string' && typeof (body as { sourceFingerprint?: unknown }).sourceFingerprint === 'string'
+}
+function isPredictionBody(body: unknown): body is { prediction: 'white' | 'black' } {
+  return typeof body === 'object' && body !== null && Object.keys(body).length === 1 && ((body as { prediction?: unknown }).prediction === 'white' || (body as { prediction?: unknown }).prediction === 'black')
 }

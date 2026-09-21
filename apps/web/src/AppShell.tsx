@@ -28,7 +28,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
           <Link className={`nav-item${location.pathname === '/play' ? ' active' : ''}`} aria-current={location.pathname === '/play' ? 'page' : undefined} to="/play"><span>♟</span>Play</Link>
           <Link className={`nav-item${matchesActive ? ' active' : ''}`} aria-current={matchesActive ? 'page' : undefined} to="/matches"><span>◌</span>Matches</Link>
           <Link className={`nav-item${leaderboardActive ? ' active' : ''}`} aria-current={leaderboardActive ? 'page' : undefined} to="/leaderboards"><span>≋</span>Leaderboards</Link>
-          <button className="nav-item" type="button" disabled aria-disabled="true"><span>◇</span>Tournaments</button>
+          <Link className={`nav-item${location.pathname.startsWith('/tournaments') ? ' active' : ''}`} to="/tournaments"><span>◇</span>Tournaments</Link>
         </nav>
         <p className="sidebar-note">More arena systems unlock as your bot is prepared for play.</p>
       </aside>

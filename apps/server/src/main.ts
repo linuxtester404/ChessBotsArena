@@ -11,6 +11,8 @@ import { createPostgresMatchmakingRepository } from './match/matchmaking'
 import { createCompetitiveService } from './competitive/service'
 import { createPublicReadService } from './public/service'
 import { careerStats, ratingEvents, ratingProfiles, seasonStats } from './identity/schema'
+import { TournamentService } from './tournament/service'
+import { createPostgresTournamentRepository } from './tournament/persistence'
 
 const database = createDatabaseFromEnv()
 const store = createPostgresRegistrationStore(database.db)
@@ -43,7 +45,9 @@ async function start() {
   const retrySettlements = setInterval(() => { void competitive.retryPending().catch(() => undefined) }, 30_000); retrySettlements.unref?.()
   const matchmaking = new MatchmakingService(matches, () => publicUsers, undefined, createPostgresMatchmakingRepository(database.db))
   await matchmaking.restoreAll()
-  const app = createApp({ appOrigin: process.env.CBA_APP_ORIGIN ?? '', registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, opponents: async (query, userId) => publicUsers.filter((user) => user.userId !== userId && user.status === 'active' && `${user.username} ${user.botName}`.toLowerCase().includes(query.toLowerCase())).slice(0, 20) })
+  const tournaments = new TournamentService(matches, () => publicUsers, undefined, createPostgresTournamentRepository(database.db))
+  await tournaments.restoreAll()
+  const app = createApp({ appOrigin: process.env.CBA_APP_ORIGIN ?? '', registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, opponents: async (query, userId) => publicUsers.filter((user) => user.userId !== userId && user.status === 'active' && `${user.username} ${user.botName}`.toLowerCase().includes(query.toLowerCase())).slice(0, 20) })
   await app.listen({ port, host })
 }
 start().catch((error) => { console.error(error); process.exit(1) })
