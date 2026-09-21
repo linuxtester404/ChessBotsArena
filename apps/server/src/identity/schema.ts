@@ -117,6 +117,7 @@ export const matches = pgTable(
     id: uuid('id').primaryKey(),
     whiteUserId: uuid('white_user_id').notNull().references(() => users.id),
     blackUserId: uuid('black_user_id').notNull().references(() => users.id),
+    initialFen: text('initial_fen').notNull().default('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'),
     fen: text('fen').notNull(),
     sideToMove: text('side_to_move').notNull(),
     clocks: jsonb('clocks').notNull(),
@@ -140,7 +141,7 @@ export const matches = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status), check('matches_rating_classification_check', sql`(${table.mode} = 'unranked' AND ${table.ratingPool} IS NULL) OR (${table.mode} = 'ranked' AND ${table.ratingPool} IN ('blitz', 'rapid', 'long'))`)],
+  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status), index('matches_completed_idx').on(table.completedAt, table.id), check('matches_rating_classification_check', sql`(${table.mode} = 'unranked' AND ${table.ratingPool} IS NULL) OR (${table.mode} = 'ranked' AND ${table.ratingPool} IN ('blitz', 'rapid', 'long'))`)],
 )
 
 export const matchMoves = pgTable(
@@ -197,7 +198,7 @@ export const ratingProfiles = pgTable('rating_profiles', {
   losses: integer('losses').notNull().default(0),
   lastRatedAt: timestamp('last_rated_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [primaryKey({ columns: [table.userId, table.pool], name: 'rating_profiles_user_pool_pk' }), check('rating_profiles_pool_check', sql`${table.pool} IN ('blitz', 'rapid', 'long')`), check('rating_profiles_rating_check', sql`${table.rating} >= 0`)])
+}, (table) => [primaryKey({ columns: [table.userId, table.pool], name: 'rating_profiles_user_pool_pk' }), index('rating_profiles_pool_rating_idx').on(table.pool, table.rating, table.userId), check('rating_profiles_pool_check', sql`${table.pool} IN ('blitz', 'rapid', 'long')`), check('rating_profiles_rating_check', sql`${table.rating} >= 0`)])
 
 export const seasons = pgTable('seasons', {
   id: uuid('id').defaultRandom().primaryKey(),

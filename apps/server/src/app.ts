@@ -7,6 +7,7 @@ import { MatchService } from './match/service'
 import { registerMatchRealtime } from './match/realtime'
 import { MatchmakingService } from './match/matchmaking'
 import { createCompetitiveService } from './competitive/service'
+import { PublicReadError, type HistoryFilters, createPublicReadService } from './public/service'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -40,6 +41,7 @@ export function createApp(options: {
   matches?: MatchService
   matchmaking?: MatchmakingService
   competitive?: ReturnType<typeof createCompetitiveService>
+  publicReads?: ReturnType<typeof createPublicReadService>
   opponents?: (query: string, userId: string) => Promise<readonly { userId: string; username: string; botName: string }[]>
 }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
@@ -207,6 +209,50 @@ export function createApp(options: {
     if (!options.competitive || !/^[0-9a-f-]{36}$/i.test(request.params.matchId)) return reply.code(404).send({ error: 'not_found' })
     const result = await options.competitive.ratingForMatch(request.params.matchId, identity.id)
     return result ?? reply.code(404).send({ error: 'not_found' })
+  })
+
+  app.get('/matches', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.publicReads) return reply.code(503).send({ error: 'unavailable' })
+    const query = request.query as Record<string, unknown>
+    const allowedPools = new Set(['blitz', 'rapid', 'long']); const allowedModes = new Set(['ranked', 'unranked']); const allowedResults = new Set(['win', 'draw', 'loss'])
+    const filters: HistoryFilters = {}
+    if (typeof query.pool === 'string') { if (!allowedPools.has(query.pool)) return reply.code(400).send({ error: 'invalid_filter' }); filters.pool = query.pool as HistoryFilters['pool'] }
+    if (typeof query.mode === 'string') { if (!allowedModes.has(query.mode)) return reply.code(400).send({ error: 'invalid_filter' }); filters.mode = query.mode as HistoryFilters['mode'] }
+    if (typeof query.result === 'string') { if (!allowedResults.has(query.result)) return reply.code(400).send({ error: 'invalid_filter' }); filters.result = query.result as HistoryFilters['result'] }
+    if (typeof query.cursor === 'string') filters.cursor = query.cursor
+    if (query.limit !== undefined) { const limit = Number(query.limit); if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) return reply.code(400).send({ error: 'invalid_filter' }); filters.limit = limit }
+    try { return await options.publicReads.history(identity.id, filters) } catch (error) { if (error instanceof PublicReadError) return reply.code(400).send({ error: error.code }); throw error }
+  })
+
+  app.get<{ Params: { matchId: string } }>('/matches/:matchId', async (request, reply) => {
+    reply.headers(noStore)
+    if (!options.publicReads || !/^[0-9a-f-]{36}$/i.test(request.params.matchId)) return reply.code(404).send({ error: 'not_found' })
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    try { const result = await options.publicReads.detail(request.params.matchId, identity?.id); return result ?? reply.code(404).send({ error: 'not_found' }) } catch (error) {
+      if (error instanceof PublicReadError) return reply.code(404).send({ error: 'not_found' })
+      throw error
+    }
+  })
+
+  app.get<{ Params: { botId: string } }>('/bots/:botId', async (request, reply) => {
+    reply.headers(noStore)
+    if (!options.publicReads || !/^[0-9a-f-]{36}$/i.test(request.params.botId)) return reply.code(404).send({ error: 'not_found' })
+    try { return await options.publicReads.bot(request.params.botId) } catch (error) { if (error instanceof PublicReadError) return reply.code(404).send({ error: 'not_found' }); throw error }
+  })
+
+  app.get('/leaderboards', async (request, reply) => {
+    reply.headers(noStore)
+    if (!options.publicReads) return reply.code(503).send({ error: 'unavailable' })
+    const query = request.query as Record<string, unknown>; const pool = query.pool
+    if (pool !== 'blitz' && pool !== 'rapid' && pool !== 'long') return reply.code(400).send({ error: 'invalid_filter' })
+    const limit = query.limit === undefined ? 20 : Number(query.limit)
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) return reply.code(400).send({ error: 'invalid_filter' })
+    try { return await options.publicReads.leaderboard(pool, limit, typeof query.cursor === 'string' ? query.cursor : undefined) } catch (error) { if (error instanceof PublicReadError) return reply.code(400).send({ error: error.code }); throw error }
   })
 
   app.get('/api/opponents', async (request, reply) => {

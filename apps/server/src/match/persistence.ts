@@ -2,11 +2,13 @@ import { and, asc, eq, inArray } from 'drizzle-orm'
 import { matchMoves, matches } from '../identity/schema'
 import type { BotColor, BotMove } from '@chessbots-arena/bot-api'
 import type { MatchReason, MatchStatus } from '@chessbots-arena/protocol'
+import { START_FEN } from './service'
 
 export type MatchSnapshot = {
   id: string
   whiteId: string
   blackId: string
+  initialFen?: string
   mode?: 'ranked' | 'unranked'
   ratingPool?: 'blitz' | 'rapid' | 'long' | null
   fen: string
@@ -51,6 +53,7 @@ export function createPostgresMatchRepository(db: Database): MatchRepository {
         id: snapshot.id,
         whiteUserId: snapshot.whiteId,
         blackUserId: snapshot.blackId,
+        initialFen: snapshot.initialFen ?? START_FEN,
         fen: snapshot.fen,
         sideToMove: snapshot.fen.split(' ')[1] === 'w' ? 'white' : 'black',
         clocks: snapshot.clocks,
@@ -101,7 +104,7 @@ export function createPostgresMatchRepository(db: Database): MatchRepository {
 
 function fromRows(row: any, moves: any[]): MatchSnapshot {
   return {
-    id: row.id, whiteId: row.whiteUserId, blackId: row.blackUserId, mode: row.mode ?? 'unranked', ratingPool: row.ratingPool ?? null, fen: row.fen, status: row.status,
+    id: row.id, whiteId: row.whiteUserId, blackId: row.blackUserId, initialFen: row.initialFen ?? START_FEN, mode: row.mode ?? 'unranked', ratingPool: row.ratingPool ?? null, fen: row.fen, status: row.status,
     result: row.result, reason: row.reason, sequence: row.sequence, clocks: row.clocks as { white: number; black: number },
     turnId: row.turnId, seed: row.seed, ready: { white: row.readyWhite, black: row.readyBlack },
     invalid: { white: row.invalidWhite, black: row.invalidBlack }, failures: { white: row.failuresWhite, black: row.failuresBlack },

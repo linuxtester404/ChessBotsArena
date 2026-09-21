@@ -79,6 +79,18 @@ config keys; an unsupported flag may be silently ignored even when an `any`
 typed adapter compiles. Test the requested isolation/access mode and a
 concurrent-write simulation before claiming a coherent profile response.
 
+For public records, build dedicated read models over completed authoritative
+match snapshots. Keep unranked matches owner-visible unless policy explicitly
+allows public access. Bound history and leaderboard pages, validate cursors and
+filters, and use deterministic leaderboard ordering (rating, rated-match count,
+stable public ID). Persist the initial FEN so replay can reconstruct from the
+authoritative start position; validate every stored move and resulting FEN on
+the server before exposing a replay. Never spread identity, rating, or match
+rows directly into public JSON: omit credentials, digests, sessions, source,
+local paths, and runner metadata. Test malformed history, deleted identities,
+private unranked access, public ranked detail, pending rating display, and
+responsive accessible replay controls.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

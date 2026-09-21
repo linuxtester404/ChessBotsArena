@@ -44,7 +44,7 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 
 ## Current checkpoint
 
-Phase 6 ratings, ranks, and seasons is the current checkpoint after the Phase 5 base `ac1a3434e12ca3770352d90b06046a2ffeddd9ba`, tagged `phase-5-matchmaking-direct-challenges`. Phase 6 adds continuous Elo, separate Blitz/Rapid/Long pools, server-settled completed ranked results, seasonal and career ranked records, authenticated read APIs, and private dashboard views. Bot source remains local; no leaderboards, public profiles, tournaments, or spectator features belong to this phase.
+Phase 7 match history, deterministic replay, public bot profiles, and leaderboards is the current checkpoint after the Phase 6 base `b76a40c340925f787a89986a7f3187e4cdda5ef6`, tagged `phase-6-ratings-ranks-seasons`. Phase 7 adds bounded authenticated history, public completed ranked match reads, server-validated replay data, public bot profiles, and deterministic current-rating leaderboards. Bot source remains local; tournaments, spectator mode, predictions, and reactions remain future work.
 
 ## Competitive technical defaults (provisional)
 
@@ -56,6 +56,10 @@ Phase 6 ratings, ranks, and seasons is the current checkpoint after the Phase 5 
 - Make small reviewable slices. Do not silently broaden scope, invent unresolved product policy, alter approved architecture without owner approval, or mix unrelated phases in one commit.
 - Before committing, run typecheck, tests, build, `git diff --check`, and a security diff review.
 - Never push, create a remote, or deploy unless explicitly requested. Never put secrets in Git.
+
+## Public records defaults
+
+Public read routes return dedicated fields from completed authoritative match snapshots. Ranked completed matches are public; unranked history remains owner-visible. History and leaderboards are bounded and cursor-paginated, established profiles sort by rating descending, then rated matches descending, then stable user ID. Replay starts from the persisted initial FEN and validates every persisted move and resulting FEN server-side before exposing it. Public profiles never include credentials, digests, sessions, source, local paths, or runner metadata.
 
 ## Still unresolved
 

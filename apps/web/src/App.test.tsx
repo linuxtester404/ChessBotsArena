@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import appSource from './App.tsx?raw'
@@ -504,17 +504,12 @@ describe('authenticated dashboard', () => {
     expect(screen.getByText('No active season')).toBeTruthy()
     expect(screen.queryByText(/elo/i)).toBeNull()
     expect(screen.getByRole('link', { name: /my bot/i }).getAttribute('href')).toBe('/my-bot')
-    for (const name of ['Matches', 'Leaderboards', 'Tournaments']) {
-      const item = Array.from(navigation.querySelectorAll('button')).find(
-        (button) => button.textContent?.trim().endsWith(name),
-      )
-      expect(item).toBeTruthy()
-      if (!item) {
-        throw new Error(`Expected the ${name} navigation item.`)
-      }
-      expect((item as HTMLButtonElement).disabled).toBe(true)
-      expect(item.getAttribute('aria-disabled')).toBe('true')
-    }
+    expect(within(navigation).getByRole('link', { name: /matches/i }).getAttribute('href')).toBe('/matches')
+    expect(within(navigation).getByRole('link', { name: /leaderboards/i }).getAttribute('href')).toBe('/leaderboards')
+    const tournaments = Array.from(navigation.querySelectorAll('button')).find((button) => button.textContent?.trim().endsWith('Tournaments'))
+    expect(tournaments).toBeTruthy()
+    expect((tournaments as HTMLButtonElement).disabled).toBe(true)
+    expect(tournaments?.getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByText('Create your account')).toBeTruthy()
     expect(screen.getByText('Set up your bot')).toBeTruthy()
     expect(screen.getAllByRole('link', { name: /^set up bot/i })).toHaveLength(2)
