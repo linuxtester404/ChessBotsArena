@@ -15,6 +15,14 @@ const SESSION_COOKIE = '__Host-cba_session'
 const RECOVERY_COOKIE = '__Host-cba_recovery'
 const SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60
 
+/** Railway's proxy may not expose a socket address when proxy trust is off. */
+function rateLimitAddress(request: { ip?: unknown }): string {
+  try {
+    const value = request.ip
+    return typeof value === 'string' && value.length > 0 && value.length <= 128 ? value : 'unavailable'
+  } catch { return 'unavailable' }
+}
+
 export interface RegistrationHttpService {
   start(ip: string): Promise<{ loginId: string; recoveryKey: string; continuationToken: string; expiresAt: Date } | null>
   acknowledge(continuationToken: string): Promise<void>
@@ -35,6 +43,7 @@ export interface RecoveryRateLimiter { allow(ip: string): Promise<boolean> }
 export function createApp(options: {
   appOrigin: string
   production?: boolean
+  crossSiteCookies?: boolean
   logLevel?: 'silent' | 'error' | 'info'
   readiness?: () => Promise<void>
   registration: RegistrationHttpService
@@ -52,7 +61,12 @@ export function createApp(options: {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
   const app = Fastify({ logger: false, bodyLimit: 2048 })
   app.register(cookie)
-  app.addHook('onSend', async (_request, reply, payload) => {
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (request.headers.origin === options.appOrigin) {
+      reply.header('access-control-allow-origin', options.appOrigin)
+      reply.header('access-control-allow-credentials', 'true')
+      reply.header('vary', 'Origin')
+    }
     reply.header('x-content-type-options', 'nosniff')
     reply.header('referrer-policy', 'no-referrer')
     reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()')
@@ -77,20 +91,35 @@ export function createApp(options: {
   const registrationCookie = {
     secure: true,
     httpOnly: true,
-    sameSite: 'lax' as const,
+    sameSite: options.crossSiteCookies ? 'none' as const : 'lax' as const,
     path: '/',
     maxAge: Math.floor(PENDING_REGISTRATION_LIFETIME_MS / 1000),
   }
   const sessionCookie = {
     secure: true,
     httpOnly: true,
-    sameSite: 'lax' as const,
+    sameSite: options.crossSiteCookies ? 'none' as const : 'lax' as const,
     path: '/',
     maxAge: SESSION_LIFETIME_SECONDS,
   }
-  const clearSessionCookie = { secure: true, httpOnly: true, sameSite: 'lax' as const, path: '/' }
-  const recoveryCookie = { secure: true, httpOnly: true, sameSite: 'lax' as const, path: '/', maxAge: Math.floor(PENDING_RECOVERY_LIFETIME_MS / 1000) }
+  const sameSite = options.crossSiteCookies ? 'none' as const : 'lax' as const
+  const clearSessionCookie = { secure: true, httpOnly: true, sameSite, path: '/' }
+  const recoveryCookie = { secure: true, httpOnly: true, sameSite, path: '/', maxAge: Math.floor(PENDING_RECOVERY_LIFETIME_MS / 1000) }
   const noStore = { 'cache-control': 'no-store' }
+
+  app.options('/*', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    const requested = request.headers['access-control-request-headers']
+    if (requested && requested.toLowerCase().split(',').some((name) => name.trim() !== 'content-type')) return reply.code(403).send({ error: 'forbidden' })
+    return reply.headers({
+      'access-control-allow-origin': options.appOrigin,
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'content-type',
+      'access-control-max-age': '600',
+      vary: 'Origin',
+    }).code(204).send()
+  })
 
   app.get('/health', async () => ({ status: 'ok' }))
   app.get('/ready', async (_request, reply) => {
@@ -102,7 +131,7 @@ export function createApp(options: {
   app.post('/auth/register/start', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
     reply.headers(noStore)
-    const result = await options.registration.start(request.ip)
+    const result = await options.registration.start(rateLimitAddress(request))
     if (result === null) return reply.code(429).send({ error: 'too_many_requests' })
     reply.setCookie(REGISTRATION_COOKIE, result.continuationToken, registrationCookie)
     return { loginId: result.loginId, recoveryKey: result.recoveryKey, expiresAt: result.expiresAt.toISOString() }
@@ -134,7 +163,7 @@ export function createApp(options: {
     try {
       const result = await options.registration.complete(token, { username, botName })
       reply.setCookie(SESSION_COOKIE, result.sessionToken, sessionCookie)
-      reply.clearCookie(REGISTRATION_COOKIE, { secure: true, httpOnly: true, sameSite: 'lax', path: '/' })
+      reply.clearCookie(REGISTRATION_COOKIE, { secure: true, httpOnly: true, sameSite, path: '/' })
       return { user: result.user }
     } catch (error) {
       if (error instanceof RegistrationError) {
@@ -152,7 +181,7 @@ export function createApp(options: {
     if (!options.session || !options.loginRateLimiter || !isLoginBody(body)) return reply.code(401).send({ error: 'authentication_failed' })
     const loginId = body.loginId.trim()
     if (!loginId) return reply.code(401).send({ error: 'authentication_failed' })
-    if (!await options.loginRateLimiter.allow(request.ip, loginId)) return reply.code(429).send({ error: 'too_many_requests' })
+    if (!await options.loginRateLimiter.allow(rateLimitAddress(request), loginId)) return reply.code(429).send({ error: 'too_many_requests' })
     try {
       const result = await options.session.login(loginId)
       reply.setCookie(SESSION_COOKIE, result.sessionToken, sessionCookie)
@@ -172,7 +201,7 @@ export function createApp(options: {
     }
     const recoveryKey = body.recoveryKey.trim()
     if (!recoveryKey) return reply.code(401).send({ error: 'recovery_failed' })
-    if (!await options.recoveryRateLimiter.allow(request.ip)) return reply.code(429).send({ error: 'too_many_requests' })
+    if (!await options.recoveryRateLimiter.allow(rateLimitAddress(request))) return reply.code(429).send({ error: 'too_many_requests' })
     try {
       const result = await options.recovery.start(recoveryKey)
       reply.setCookie(RECOVERY_COOKIE, result.continuationToken, recoveryCookie)

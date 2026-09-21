@@ -181,4 +181,12 @@ describe('credentials-first registration HTTP flow', () => {
     advance(3600000); expect((await app.inject({ method: 'POST', url: '/auth/register/start', headers: origin, remoteAddress: '203.0.113.9' })).statusCode).toBe(200)
     await app.close()
   })
+
+  it('continues safely when an untrusted proxy cannot expose a socket address', async () => {
+    const { app } = fixture()
+    app.addHook('onRequest', async (request) => { Object.defineProperty(request, 'ip', { configurable: true, get: () => { throw new Error('socket unavailable') } }) })
+    const response = await app.inject({ method: 'POST', url: '/auth/register/start', headers: origin })
+    expect(response.statusCode).toBe(200)
+    await app.close()
+  })
 })

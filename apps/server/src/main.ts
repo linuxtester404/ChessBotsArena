@@ -47,7 +47,7 @@ async function start() {
   const tournaments = new TournamentService(matches, () => publicUsers, undefined, createPostgresTournamentRepository(database.db))
   await tournaments.restoreAll()
   const retryTournamentProgress = setInterval(() => { void tournaments.reconcileCompleted().catch(() => undefined) }, 30_000); retryTournamentProgress.unref?.()
-  const app = createApp({ appOrigin: config.appOrigin, production: config.environment === 'production', logLevel: config.logLevel, readiness: database.ready, registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, opponents: async (query, userId) => publicUsers.filter((user) => user.userId !== userId && user.status === 'active' && `${user.username} ${user.botName}`.toLowerCase().includes(query.toLowerCase())).slice(0, 20) })
+  const app = createApp({ appOrigin: config.appOrigin, production: config.environment === 'production', crossSiteCookies: config.crossSiteCookies, logLevel: config.logLevel, readiness: database.ready, registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, opponents: async (query, userId) => publicUsers.filter((user) => user.userId !== userId && user.status === 'active' && `${user.username} ${user.botName}`.toLowerCase().includes(query.toLowerCase())).slice(0, 20) })
   await app.listen({ port: config.port, host: config.host })
 }
 start().catch(() => { console.error('Server startup failed; check configuration and dependency readiness.'); process.exit(1) })

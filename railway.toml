@@ -1,0 +1,11 @@
+[build]
+builder = "RAILPACK"
+buildCommand = "corepack pnpm install --frozen-lockfile && corepack pnpm --filter @chessbots-arena/server build"
+
+[deploy]
+preDeployCommand = ["cd apps/server && corepack pnpm exec drizzle-kit migrate"]
+startCommand = "corepack pnpm --filter @chessbots-arena/server start"
+healthcheckPath = "/health"
+healthcheckTimeout = 100
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3

@@ -2,6 +2,7 @@ export type ServerConfig = {
   environment: 'development' | 'test' | 'production'
   appOrigin: string
   runnerOrigin: string | null
+  crossSiteCookies: boolean
   databaseUrl: string
   port: number
   host: string
@@ -21,6 +22,9 @@ export function readServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const environment = env.NODE_ENV ?? 'development'
   if (!['development', 'test', 'production'].includes(environment)) throw new Error('NODE_ENV is invalid')
   const production = environment === 'production'
+  const crossSiteCookies = env.CBA_CROSS_SITE_COOKIES === 'true'
+  if (env.CBA_CROSS_SITE_COOKIES !== undefined && env.CBA_CROSS_SITE_COOKIES !== 'true' && env.CBA_CROSS_SITE_COOKIES !== 'false') throw new Error('CBA_CROSS_SITE_COOKIES is invalid')
+  if (crossSiteCookies && !production) throw new Error('CBA_CROSS_SITE_COOKIES requires production')
   const appOrigin = origin(env.CBA_APP_ORIGIN, 'CBA_APP_ORIGIN', production)
   const runnerOrigin = env.CBA_RUNNER_ORIGIN ? origin(env.CBA_RUNNER_ORIGIN, 'CBA_RUNNER_ORIGIN', production) : null
   if (production && (!runnerOrigin || runnerOrigin.hostname === appOrigin.hostname)) throw new Error('CBA_RUNNER_ORIGIN must use a separate HTTPS hostname')
@@ -38,5 +42,5 @@ export function readServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   if (env.CBA_TRUST_PROXY && env.CBA_TRUST_PROXY !== 'false') throw new Error('Trust proxy requires an approved deployment topology')
   const logLevel = env.CBA_LOG_LEVEL ?? (production ? 'info' : 'silent')
   if (!['silent', 'error', 'info'].includes(logLevel)) throw new Error('CBA_LOG_LEVEL is invalid')
-  return { environment: environment as ServerConfig['environment'], appOrigin: appOrigin.origin, runnerOrigin: runnerOrigin?.origin ?? null, databaseUrl, port, host, logLevel: logLevel as ServerConfig['logLevel'] }
+  return { environment: environment as ServerConfig['environment'], appOrigin: appOrigin.origin, runnerOrigin: runnerOrigin?.origin ?? null, crossSiteCookies, databaseUrl, port, host, logLevel: logLevel as ServerConfig['logLevel'] }
 }

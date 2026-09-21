@@ -15,6 +15,7 @@
     "dev": "corepack pnpm -r --parallel dev",
     "build": "corepack pnpm -r build",
     "typecheck": "corepack pnpm -r typecheck",
-    "test": "corepack pnpm -r test"
+    "test": "corepack pnpm -r test",
+    "start": "corepack pnpm --filter @chessbots-arena/server start"
   }
 }

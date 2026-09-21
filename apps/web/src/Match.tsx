@@ -4,6 +4,7 @@ import { competitiveApi, type PublicIdentity } from './api'
 import type { PublicMatchState } from '@chessbots-arena/protocol'
 import { AppShell } from './AppShell'
 import { createLocalMatchClient } from './match-client'
+import { webSocketUrl } from './endpoints'
 
 export function Match({ user, logout }: { user: PublicIdentity; logout: () => void }) {
   const { matchId = '' } = useParams(); const [file, setFile] = useState<File | null>(null); const [language, setLanguage] = useState<'JavaScript' | 'Python'>('JavaScript'); const [status, setStatus] = useState('Choose your bot file to join the match.'); const [rating, setRating] = useState(''); const [connected, setConnected] = useState(false); const client = useRef<ReturnType<typeof createLocalMatchClient> | null>(null); const ratingTimer = useRef<ReturnType<typeof setTimeout> | null>(null); const ratingRequested = useRef<string | null>(null)
@@ -21,7 +22,7 @@ export function Match({ user, logout }: { user: PublicIdentity; logout: () => vo
   }
   const connect = (chosenFile = file, chosenLanguage = language) => {
     if (!chosenFile || !matchId || stopped.current || completed.current) return
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'; const socket = new WebSocket(`${protocol}//${window.location.host}/matches/${matchId}/ws`)
+    const socket = new WebSocket(webSocketUrl(`/matches/${encodeURIComponent(matchId)}/ws`))
     socket.onopen = () => { if (stopped.current) { socket.close(); return }; client.current = createLocalMatchClient({ matchId, userId: user.id, file: chosenFile, language: chosenLanguage, socket, onState: showState, onError: message => setStatus(message) }); setConnected(true); setStatus('Connected. Waiting for authoritative match state…') }
     socket.onerror = () => setStatus('Match connection unavailable. Reconnecting…')
     socket.onclose = () => {
