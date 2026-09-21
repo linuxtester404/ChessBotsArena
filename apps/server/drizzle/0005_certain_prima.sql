@@ -1,0 +1,5 @@
+ALTER TABLE "matches" ADD CONSTRAINT "matches_rating_classification_check" CHECK (("matches"."mode" = 'unranked' AND "matches"."rating_pool" IS NULL) OR ("matches"."mode" = 'ranked' AND "matches"."rating_pool" IN ('blitz', 'rapid', 'long')));--> statement-breakpoint
+ALTER TABLE "rating_profiles" ADD CONSTRAINT "rating_profiles_pool_check" CHECK ("rating_profiles"."pool" IN ('blitz', 'rapid', 'long'));--> statement-breakpoint
+ALTER TABLE "rating_profiles" ADD CONSTRAINT "rating_profiles_rating_check" CHECK ("rating_profiles"."rating" >= 0);--> statement-breakpoint
+ALTER TABLE "seasons" ADD CONSTRAINT "seasons_status_check" CHECK ("seasons"."status" IN ('scheduled', 'active', 'completed'));--> statement-breakpoint
+ALTER TABLE "seasons" ADD CONSTRAINT "seasons_dates_check" CHECK ("seasons"."starts_at" < "seasons"."ends_at");

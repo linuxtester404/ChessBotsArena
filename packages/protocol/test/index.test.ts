@@ -22,3 +22,14 @@ it('accepts only strict matchmaking and challenge actions', () => {
   expect(isServerMessage({ type: 'challenge-error', code: 'stale' })).toBe(true)
   expect(isServerMessage({ type: 'challenge-error', code: 'secret' })).toBe(false)
 })
+
+it('allows only bounded server-classified rating pool requests, never client rating or results', () => {
+  expect(parseClientMessage(JSON.stringify({ type: 'join-matchmaking', mode: 'ranked', ratingPool: 'rapid' }))).toEqual({ type: 'join-matchmaking', mode: 'ranked', ratingPool: 'rapid' })
+  expect(parseClientMessage(JSON.stringify({ type: 'send-challenge', targetUserId: 'u-2', mode: 'ranked', ratingPool: 'long' }))).toMatchObject({ ratingPool: 'long' })
+  for (const proposal of [
+    { type: 'join-matchmaking', mode: 'ranked', ratingPool: 'hyper' },
+    { type: 'join-matchmaking', mode: 'unranked', ratingPool: 'blitz' },
+    { type: 'join-matchmaking', mode: 'ranked', ratingPool: 'blitz', rating: 9999 },
+    { type: 'send-challenge', targetUserId: 'u-2', mode: 'ranked', ratingPool: 'blitz', score: 1 },
+  ]) expect(parseClientMessage(JSON.stringify(proposal))).toBeNull()
+})

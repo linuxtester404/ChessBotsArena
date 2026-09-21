@@ -82,10 +82,10 @@ export function registerMatchRealtime(app: FastifyInstance, options: { appOrigin
         const message = parseClientMessage(raw.toString())
         if (!message || message.type === 'join-match' || message.type === 'client-ready' || message.type === 'resync-request' || message.type === 'submit-move' || message.type === 'runner-failure') { send(socket, { type: 'protocol-error', code: 'malformed' }); return }
         try {
-          if (message.type === 'join-matchmaking') await options.matchmaking!.enqueue(userId, message.mode)
+          if (message.type === 'join-matchmaking') await options.matchmaking!.enqueue(userId, message.mode, message.ratingPool)
           else if (message.type === 'cancel-matchmaking') await options.matchmaking!.cancel(userId)
           else if (message.type === 'search-opponent') await options.matchmaking!.search(userId, message.query)
-          else if (message.type === 'send-challenge') await options.matchmaking!.sendChallenge(userId, message.targetUserId, message.mode)
+          else if (message.type === 'send-challenge') await options.matchmaking!.sendChallenge(userId, message.targetUserId, message.mode, message.ratingPool)
           else if (message.type === 'cancel-challenge') await options.matchmaking!.cancelChallenge(userId, message.challengeId)
           else if (message.type === 'accept-challenge') await options.matchmaking!.acceptChallenge(userId, message.challengeId)
           else if (message.type === 'decline-challenge') await options.matchmaking!.declineChallenge(userId, message.challengeId)

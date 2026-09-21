@@ -15,7 +15,10 @@ function json(body: unknown, status = 200) {
 }
 
 function mockFetch(handler: (path: string) => Response | Promise<Response>) {
-  vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => handler(String(input))))
+  vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+    if (String(input) === '/competitive/me') return json({ pools: ['blitz', 'rapid', 'long'].map(pool => ({ pool, established: false, rating: null, rank: null, record: { matches: 0, wins: 0, draws: 0, losses: 0 }, lastRatedAt: null })), season: null, career: { matches: 0, wins: 0, draws: 0, losses: 0 } })
+    return handler(String(input))
+  }))
 }
 
 function mockUnauthenticatedApp() {
@@ -496,7 +499,9 @@ describe('authenticated dashboard', () => {
     expect(screen.getAllByText('PHANTOM').length).toBeGreaterThan(0)
     expect(screen.getByText('Bot setup not completed')).toBeTruthy()
     expect(screen.getByText('No match activity yet.')).toBeTruthy()
-    expect(screen.getAllByText('Not established').length).toBe(2)
+    expect(await screen.findAllByText('Not established')).toHaveLength(6)
+    for (const pool of ['Blitz', 'Rapid', 'Long']) expect(screen.getByRole('heading', { name: pool })).toBeTruthy()
+    expect(screen.getByText('No active season')).toBeTruthy()
     expect(screen.queryByText(/elo/i)).toBeNull()
     expect(screen.getByRole('link', { name: /my bot/i }).getAttribute('href')).toBe('/my-bot')
     for (const name of ['Matches', 'Leaderboards', 'Tournaments']) {

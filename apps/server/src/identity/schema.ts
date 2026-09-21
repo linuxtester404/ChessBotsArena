@@ -1,4 +1,5 @@
-import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 
 // Approved (2026-09-19) identity schema.
 //
@@ -122,6 +123,8 @@ export const matches = pgTable(
     status: text('status').notNull(),
     result: text('result'),
     reason: text('reason'),
+    mode: text('mode').notNull().default('unranked'),
+    ratingPool: text('rating_pool'),
     sequence: integer('sequence').notNull(),
     turnStartedAt: timestamp('turn_started_at', { withTimezone: true }),
     turnId: text('turn_id'),
@@ -137,7 +140,7 @@ export const matches = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status)],
+  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status), check('matches_rating_classification_check', sql`(${table.mode} = 'unranked' AND ${table.ratingPool} IS NULL) OR (${table.mode} = 'ranked' AND ${table.ratingPool} IN ('blitz', 'rapid', 'long'))`)],
 )
 
 export const matchMoves = pgTable(
@@ -160,6 +163,7 @@ export const matchmakingQueue = pgTable(
   {
     userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
     mode: text('mode').notNull(),
+    ratingPool: text('rating_pool'),
     enqueuedAt: timestamp('enqueued_at', { withTimezone: true }).notNull(),
   },
   (table) => [index('matchmaking_queue_mode_time_idx').on(table.mode, table.enqueuedAt)],
@@ -172,6 +176,7 @@ export const challenges = pgTable(
     challengerId: uuid('challenger_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     challengedId: uuid('challenged_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     mode: text('mode').notNull(),
+    ratingPool: text('rating_pool'),
     status: text('status').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -180,3 +185,65 @@ export const challenges = pgTable(
   },
   (table) => [index('challenges_challenged_status_idx').on(table.challengedId, table.status), index('challenges_challenger_status_idx').on(table.challengerId, table.status)],
 )
+
+/** Continuous Elo profile. One row per account and pool. */
+export const ratingProfiles = pgTable('rating_profiles', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  pool: text('pool').notNull(),
+  rating: integer('rating').notNull(),
+  matches: integer('matches').notNull().default(0),
+  wins: integer('wins').notNull().default(0),
+  draws: integer('draws').notNull().default(0),
+  losses: integer('losses').notNull().default(0),
+  lastRatedAt: timestamp('last_rated_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.userId, table.pool], name: 'rating_profiles_user_pool_pk' }), check('rating_profiles_pool_check', sql`${table.pool} IN ('blitz', 'rapid', 'long')`), check('rating_profiles_rating_check', sql`${table.rating} >= 0`)])
+
+export const seasons = pgTable('seasons', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  status: text('status').notNull().default('scheduled'),
+  activatedAt: timestamp('activated_at', { withTimezone: true }),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('seasons_one_active_idx').on(table.status).where(sql`status = 'active'`), check('seasons_status_check', sql`${table.status} IN ('scheduled', 'active', 'completed')`), check('seasons_dates_check', sql`${table.startsAt} < ${table.endsAt}`)])
+
+export const ratingSettlements = pgTable('rating_settlements', {
+  matchId: uuid('match_id').primaryKey().references(() => matches.id),
+  pool: text('pool').notNull(),
+  seasonId: uuid('season_id').references(() => seasons.id),
+  settledAt: timestamp('settled_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('rating_settlements_season_idx').on(table.seasonId)])
+
+export const ratingEvents = pgTable('rating_events', {
+  matchId: uuid('match_id').notNull().references(() => ratingSettlements.matchId),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  pool: text('pool').notNull(),
+  before: integer('before').notNull(),
+  after: integer('after').notNull(),
+  delta: integer('delta').notNull(),
+  opponentBefore: integer('opponent_before').notNull(),
+  score: integer('score_half_points').notNull(),
+  seasonId: uuid('season_id').references(() => seasons.id),
+  settledAt: timestamp('settled_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [primaryKey({ columns: [table.matchId, table.userId], name: 'rating_events_match_user_pk' }), index('rating_events_user_time_idx').on(table.userId, table.settledAt)])
+
+export const seasonStats = pgTable('season_stats', {
+  seasonId: uuid('season_id').notNull().references(() => seasons.id),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  pool: text('pool').notNull(),
+  matches: integer('matches').notNull().default(0),
+  wins: integer('wins').notNull().default(0),
+  draws: integer('draws').notNull().default(0),
+  losses: integer('losses').notNull().default(0),
+}, (table) => [primaryKey({ columns: [table.seasonId, table.userId, table.pool], name: 'season_stats_season_user_pool_pk' })])
+
+export const careerStats = pgTable('career_stats', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  matches: integer('matches').notNull().default(0),
+  wins: integer('wins').notNull().default(0),
+  draws: integer('draws').notNull().default(0),
+  losses: integer('losses').notNull().default(0),
+})

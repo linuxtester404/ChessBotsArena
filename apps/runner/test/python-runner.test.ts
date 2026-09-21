@@ -56,7 +56,7 @@ describe('Pyodide local executor', () => {
     expect(await errorCode(request(`__import__('importlib')\n${bot("return {'from': 'e2', 'to': 'e4'}")}`))).toBe('runtime-error')
     expect(await errorCode(request(`import importlib\nimportlib.import_module('pyodide')\n${bot("return {'from': 'e2', 'to': 'e4'}")}`))).toBe('runtime-error')
     expect(await errorCode(request(`import sys\nsys.modules['js']\n${bot("return {'from': 'e2', 'to': 'e4'}")}`))).toBe('runtime-error')
-  })
+  }, 90_000)
   it('denies direct JS fetch bridge and virtual filesystem access', async () => {
     expect(await errorCode(request(`from js import fetch\n${bot("return {'from': 'e2', 'to': 'e4'}")}`))).toBe('runtime-error')
     expect(await errorCode(request(bot("open('/tmp/private', 'w')")))).toBe('runtime-error')

@@ -44,7 +44,11 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 
 ## Current checkpoint
 
-Phase 5 matchmaking and direct challenges is the active uncommitted work after the Phase 4 checkpoint `6389ff6f2a4e0a0af5e53f0f55efb7f0f659d33d`, tagged `phase-4-authoritative-realtime-match-engine`. Phase 5 adds durable match/queue/challenge persistence, FIFO ranked/unranked queue infrastructure without ratings, direct challenges, authenticated play realtime events, public opponent search, and protected Play/Match routes. Bot source remains local and no ratings, ranks, seasons, tournaments, or spectator features are part of this phase.
+Phase 6 ratings, ranks, and seasons is the current checkpoint after the Phase 5 base `ac1a3434e12ca3770352d90b06046a2ffeddd9ba`, tagged `phase-5-matchmaking-direct-challenges`. Phase 6 adds continuous Elo, separate Blitz/Rapid/Long pools, server-settled completed ranked results, seasonal and career ranked records, authenticated read APIs, and private dashboard views. Bot source remains local; no leaderboards, public profiles, tournaments, or spectator features belong to this phase.
+
+## Competitive technical defaults (provisional)
+
+`apps/server/src/competitive/policy.ts` is the sole source for tuning values: initial Elo 1200, K-factor 32, floor 0, Math.round ties toward positive infinity; Blitz 5 minutes, Rapid 10 minutes, Long 30 minutes, no increment. Rank minima: Newbie 0, Bronze 1000, Silver 1200, Gold 1400, Diamond 1600, Master 1800, Grandmaster 2000. These values are implementation defaults, not final product policy. Ratings continue across seasons; closing a season does not reset Elo. With no active season, eligible ranked results still update continuous ratings and career records, while season records remain absent.
 
 ## Workflow
 

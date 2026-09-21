@@ -18,6 +18,19 @@ it('pairs FIFO users in one mode and emits exactly one real match', async () => 
   expect(service.state('u1').queued).toBe(false)
 })
 
+it('pairs ranked users only within the same authoritative rating pool', async () => {
+  const { service, matches } = setup(); const events: any[] = []; service.subscribe((event) => events.push(event))
+  await service.enqueue('u1', 'ranked', 'rapid')
+  await service.enqueue('u2', 'ranked', 'blitz')
+  expect(service.state('u1')).toMatchObject({ queued: true, ratingPool: 'rapid', position: 1 })
+  expect(service.state('u2')).toMatchObject({ queued: true, ratingPool: 'blitz', position: 1 })
+  await service.enqueue('u3', 'ranked', 'rapid')
+  const found = events.filter((event) => event.message.type === 'match-found')
+  expect(found).toHaveLength(2)
+  expect(matches.state(found[0].message.matchId)).toMatchObject({ mode: 'ranked', ratingPool: 'rapid', clocks: { white: 600_000, black: 600_000 } })
+  expect(service.state('u2').queued).toBe(true)
+})
+
 it('serializes duplicate enqueue, cancellation, and mode separation', async () => {
   const { service } = setup()
   await service.enqueue('u1', 'ranked')

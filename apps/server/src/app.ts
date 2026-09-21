@@ -6,6 +6,7 @@ import { AuthenticationError } from './identity/service'
 import { MatchService } from './match/service'
 import { registerMatchRealtime } from './match/realtime'
 import { MatchmakingService } from './match/matchmaking'
+import { createCompetitiveService } from './competitive/service'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -38,6 +39,7 @@ export function createApp(options: {
   recoveryRateLimiter?: RecoveryRateLimiter
   matches?: MatchService
   matchmaking?: MatchmakingService
+  competitive?: ReturnType<typeof createCompetitiveService>
   opponents?: (query: string, userId: string) => Promise<readonly { userId: string; username: string; botName: string }[]>
 }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
@@ -186,6 +188,25 @@ export function createApp(options: {
     const identity = token && options.session ? await options.session.validateSession(token) : null
     if (!identity) return reply.code(401).send({ error: 'unauthorized' })
     return { user: { id: identity.id, username: identity.username, botName: identity.botName } }
+  })
+
+  app.get('/competitive/me', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.competitive) return reply.code(503).send({ error: 'unavailable' })
+    return options.competitive.profile(identity.id)
+  })
+
+  app.get<{ Params: { matchId: string } }>('/competitive/matches/:matchId/rating', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.competitive || !/^[0-9a-f-]{36}$/i.test(request.params.matchId)) return reply.code(404).send({ error: 'not_found' })
+    const result = await options.competitive.ratingForMatch(request.params.matchId, identity.id)
+    return result ?? reply.code(404).send({ error: 'not_found' })
   })
 
   app.get('/api/opponents', async (request, reply) => {

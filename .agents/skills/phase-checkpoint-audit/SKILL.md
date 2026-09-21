@@ -53,6 +53,32 @@ On active-match reconstruction, advance the authoritative sequence and rotate
 the turn correlation before accepting any client proposal; this invalidates
 messages captured before the process restart while preserving FEN and clocks.
 
+For competitive progression, persist the ranked/unranked mode and pool on the
+server-owned match before play. Read completed results from durable match rows,
+never from client score or rating claims. Settle both players, immutable rating
+events, career totals, and active-season totals in one transaction. Lock the
+match row as the idempotency gate, enforce a unique settlement key on match ID,
+then create and lock the two profile rows in sorted participant order. Test
+duplicate delivery, concurrent settlements sharing a player, rollback after a
+failure, and retry after restart. Do not let a failed rating write reverse a
+completed chess result; scan eligible unsettled matches for later retry. Check
+that the scan excludes ineligible matches so an early batch cannot starve valid
+results. Verify pool isolation, provisional rank-policy centralization, one
+active-season database constraint, continuous ratings across seasons, and
+honest pending/unestablished UI states. A transaction-shaped test store checks
+domain behavior; a live PostgreSQL lock test requires a separate nonproduction
+database and must not be claimed when only offline structural tests ran.
+Assign season statistics using the durable match completion time and the
+season's recorded activation/completion window; using retry time can move a
+delayed result into the wrong season. A completion message can reach the client
+just before the durable match row is visible, so a ranked rating read should
+return pending during that short gap and retry without fabricating a delta.
+Read ratings, active-season totals, and career totals in one repeatable-read,
+read-only database transaction. Check the installed ORM's actual transaction
+config keys; an unsupported flag may be silently ignored even when an `any`
+typed adapter compiles. Test the requested isolation/access mode and a
+concurrent-write simulation before claiming a coherent profile response.
+
 Run the brief's final typecheck, tests, build, and diff checks. Preserve command exit codes and poll returned process sessions until completion. Record exact test counts per package without double-counting embedded suites. Include new files in review; ordinary git diff omits untracked files. Confirm forbidden paths have no diff.
 
 If commit/tag creation is explicitly authorized and all required gates pass, stage an explicit file list, check the staged diff, create the exact requested commit and annotated tag, and verify tag target and clean status. Never move an existing checkpoint tag or push without authorization. If a gate fails or requirements conflict, report the concrete evidence and leave the checkpoint uncommitted.

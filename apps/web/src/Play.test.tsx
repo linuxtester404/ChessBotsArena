@@ -11,12 +11,13 @@ class FakeWebSocket {
 }
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-it('presents honest queue modes and direct public challenges without ratings', async () => {
+it('presents pool-specific ranked queues and direct public challenges', async () => {
   const socket = new FakeWebSocket(); const MockWebSocket = Object.assign(vi.fn(() => socket), { OPEN: 1 }); vi.stubGlobal('WebSocket', MockWebSocket); vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ results: [] }), { status: 200 })))
   render(<MemoryRouter><Play user={{ id: 'u1', username: 'one', botName: 'bot-one' }} busy={false} logout={vi.fn()} /></MemoryRouter>)
   expect(screen.getByRole('heading', { name: 'Choose an opponent.' })).toBeTruthy()
-  expect(screen.getByText(/rating not established/i)).toBeTruthy()
+  expect(screen.getByText(/separate Blitz, Rapid, and Long ratings/i)).toBeTruthy()
   fireEvent.click(screen.getByRole('radio', { name: /Ranked/ }))
+  fireEvent.change(screen.getByLabelText('Ranked time control'), { target: { value: 'rapid' } })
   fireEvent.click(screen.getByRole('button', { name: 'Find ranked match' }))
-  expect(socket.sent.some((value) => value.includes('join-matchmaking') && value.includes('ranked'))).toBe(true)
+  expect(socket.sent.map(value => JSON.parse(value))).toContainEqual({ type: 'join-matchmaking', mode: 'ranked', ratingPool: 'rapid' })
 })

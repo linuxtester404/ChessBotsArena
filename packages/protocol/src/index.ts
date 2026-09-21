@@ -3,12 +3,13 @@ import { validateBotInput, validateBotMove, type BotColor, type BotInput, type B
 export type MatchStatus = 'waiting' | 'active' | 'completed' | 'cancelled'
 export type MatchReason = 'checkmate' | 'stalemate' | 'insufficient-material' | 'threefold-repetition' | 'fifty-move-rule' | 'draw' | 'timeout' | 'forfeit' | 'invalid-moves' | 'runner-failures' | 'cancelled'
 export type MatchmakingMode = 'unranked' | 'ranked'
-export type PublicMatchState = { matchId: string; whiteId: string; blackId: string; fen: string; sideToMove: BotColor; moveNumber: number; clocks: { white: number; black: number }; status: MatchStatus; result: BotColor | 'draw' | null; reason: MatchReason | null; sequence: number; history: readonly { ply: number; move: BotMove; fen: string; at: string; clocks: { white: number; black: number }; sequence: number }[]; connections: { white: boolean; black: boolean }; createdAt: string; startedAt: string | null; completedAt: string | null }
+export type RatingPool = 'blitz' | 'rapid' | 'long'
+export type PublicMatchState = { matchId: string; whiteId: string; blackId: string; mode?: MatchmakingMode; ratingPool?: RatingPool | null; fen: string; sideToMove: BotColor; moveNumber: number; clocks: { white: number; black: number }; status: MatchStatus; result: BotColor | 'draw' | null; reason: MatchReason | null; sequence: number; history: readonly { ply: number; move: BotMove; fen: string; at: string; clocks: { white: number; black: number }; sequence: number }[]; connections: { white: boolean; black: boolean }; createdAt: string; startedAt: string | null; completedAt: string | null }
 export type ClientMessage =
-  | { type: 'join-matchmaking'; mode: MatchmakingMode }
+  | { type: 'join-matchmaking'; mode: MatchmakingMode; ratingPool?: RatingPool }
   | { type: 'cancel-matchmaking' }
   | { type: 'search-opponent'; query: string }
-  | { type: 'send-challenge'; targetUserId: string; mode: MatchmakingMode }
+  | { type: 'send-challenge'; targetUserId: string; mode: MatchmakingMode; ratingPool?: RatingPool }
   | { type: 'cancel-challenge'; challengeId: string }
   | { type: 'accept-challenge'; challengeId: string }
   | { type: 'decline-challenge'; challengeId: string }
@@ -18,7 +19,7 @@ export type ClientMessage =
   | { type: 'submit-move'; matchId: string; sequence: number; turnId: string; move: BotMove }
   | { type: 'runner-failure'; matchId: string; sequence: number; turnId: string; code: 'timeout' | 'runner-error' | 'invalid-output' }
 export type ServerMessage =
-  | { type: 'matchmaking-state'; mode: MatchmakingMode | null; queued: boolean; position: number | null; incomingChallenges: readonly ChallengeSummary[]; outgoingChallenges: readonly ChallengeSummary[] }
+  | { type: 'matchmaking-state'; mode: MatchmakingMode | null; ratingPool?: RatingPool | null; queued: boolean; position: number | null; incomingChallenges: readonly ChallengeSummary[]; outgoingChallenges: readonly ChallengeSummary[] }
   | { type: 'match-found'; matchId: string; mode: MatchmakingMode; opponent: PublicOpponent; side: BotColor }
   | { type: 'challenge-received'; challenge: ChallengeSummary }
   | { type: 'challenge-updated'; challenge: ChallengeSummary }
@@ -34,7 +35,7 @@ export type ServerMessage =
 
 export type PublicOpponent = { userId: string; username: string; botName: string }
 export type ChallengeStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired'
-export type ChallengeSummary = { id: string; challenger: PublicOpponent; challenged: PublicOpponent; mode: MatchmakingMode; status: ChallengeStatus; createdAt: string; expiresAt: string; matchId: string | null }
+export type ChallengeSummary = { id: string; challenger: PublicOpponent; challenged: PublicOpponent; mode: MatchmakingMode; ratingPool?: RatingPool | null; status: ChallengeStatus; createdAt: string; expiresAt: string; matchId: string | null }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const exact = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
@@ -45,7 +46,9 @@ const clocks = (value: unknown) => record(value) && exact(value, ['white', 'blac
 const connectionState = (value: unknown) => record(value) && exact(value, ['white', 'black']) && typeof value.white === 'boolean' && typeof value.black === 'boolean'
 const timestamp = (value: unknown) => typeof value === 'string' && value.length >= 1 && value.length <= 64
 const matchState = (value: unknown): value is PublicMatchState => {
-  if (!record(value) || !exact(value, ['matchId', 'whiteId', 'blackId', 'fen', 'sideToMove', 'moveNumber', 'clocks', 'status', 'result', 'reason', 'sequence', 'history', 'connections', 'createdAt', 'startedAt', 'completedAt'])) return false
+  const keys = ['matchId', 'whiteId', 'blackId', 'fen', 'sideToMove', 'moveNumber', 'clocks', 'status', 'result', 'reason', 'sequence', 'history', 'connections', 'createdAt', 'startedAt', 'completedAt']
+  if (!record(value) || !(exact(value, keys) || exact(value, [...keys, 'mode', 'ratingPool']))) return false
+  if ('mode' in value && (!['ranked', 'unranked'].includes(String(value.mode)) || ![null, 'blitz', 'rapid', 'long'].includes(value.ratingPool as null) || ((value.mode === 'ranked') !== (value.ratingPool !== null)))) return false
   if (!id(value.matchId) || !id(value.whiteId) || !id(value.blackId) || typeof value.fen !== 'string' || value.fen.length > 256 || !['white', 'black'].includes(String(value.sideToMove)) || !seq(value.moveNumber) || Number(value.moveNumber) < 1 || !clocks(value.clocks) || !['waiting', 'active', 'completed', 'cancelled'].includes(String(value.status)) || ![null, 'white', 'black', 'draw'].includes(value.result as null) || !seq(value.sequence) || !connectionState(value.connections)) return false
   if (value.reason !== null && !['checkmate', 'stalemate', 'insufficient-material', 'threefold-repetition', 'fifty-move-rule', 'draw', 'timeout', 'forfeit', 'invalid-moves', 'runner-failures', 'cancelled'].includes(String(value.reason))) return false
   if (!timestamp(value.createdAt) || (value.startedAt !== null && !timestamp(value.startedAt)) || (value.completedAt !== null && !timestamp(value.completedAt))) return false
@@ -57,10 +60,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   let value: unknown
   try { value = JSON.parse(raw) } catch { return null }
   if (!record(value)) return null
-  if (value.type === 'join-matchmaking' && exact(value, ['type', 'mode']) && (value.mode === 'unranked' || value.mode === 'ranked')) return value as ClientMessage
+  if (value.type === 'join-matchmaking' && (exact(value, ['type', 'mode']) || exact(value, ['type', 'mode', 'ratingPool'])) && (value.mode === 'unranked' || value.mode === 'ranked') && (!('ratingPool' in value) || (value.mode === 'ranked' && ['blitz', 'rapid', 'long'].includes(String(value.ratingPool))))) return value as ClientMessage
   if (value.type === 'cancel-matchmaking') return exact(value, ['type']) ? value as ClientMessage : null
   if (value.type === 'search-opponent' && exact(value, ['type', 'query']) && typeof value.query === 'string' && value.query.length <= 64) return value as ClientMessage
-  if (value.type === 'send-challenge' && exact(value, ['type', 'targetUserId', 'mode']) && id(value.targetUserId) && ['unranked', 'ranked'].includes(String(value.mode))) return value as ClientMessage
+  if (value.type === 'send-challenge' && (exact(value, ['type', 'targetUserId', 'mode']) || exact(value, ['type', 'targetUserId', 'mode', 'ratingPool'])) && id(value.targetUserId) && ['unranked', 'ranked'].includes(String(value.mode)) && (!('ratingPool' in value) || (value.mode === 'ranked' && ['blitz', 'rapid', 'long'].includes(String(value.ratingPool))))) return value as ClientMessage
   if ((value.type === 'cancel-challenge' || value.type === 'accept-challenge' || value.type === 'decline-challenge') && exact(value, ['type', 'challengeId']) && id(value.challengeId)) return value as ClientMessage
   if (!id(value.matchId)) return null
   if (value.type === 'join-match' || value.type === 'client-ready' || value.type === 'resync-request') return exact(value, ['type', 'matchId']) ? value as ClientMessage : null
@@ -73,7 +76,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
 }
 export function isServerMessage(value: unknown): value is ServerMessage {
   if (!record(value) || typeof value.type !== 'string') return false
-  if (value.type === 'matchmaking-state') return exact(value, ['type', 'mode', 'queued', 'position', 'incomingChallenges', 'outgoingChallenges']) && (value.mode === null || value.mode === 'unranked' || value.mode === 'ranked') && typeof value.queued === 'boolean' && (value.position === null || (seq(value.position) && Number(value.position) >= 1)) && Array.isArray(value.incomingChallenges) && value.incomingChallenges.length <= 100 && value.incomingChallenges.every(challenge) && Array.isArray(value.outgoingChallenges) && value.outgoingChallenges.length <= 100 && value.outgoingChallenges.every(challenge)
+  if (value.type === 'matchmaking-state') return (exact(value, ['type', 'mode', 'queued', 'position', 'incomingChallenges', 'outgoingChallenges']) || exact(value, ['type', 'mode', 'ratingPool', 'queued', 'position', 'incomingChallenges', 'outgoingChallenges'])) && (value.mode === null || value.mode === 'unranked' || value.mode === 'ranked') && (!('ratingPool' in value) || ([null, 'blitz', 'rapid', 'long'].includes(value.ratingPool as null) && ((value.mode === 'ranked') === (value.ratingPool !== null)))) && typeof value.queued === 'boolean' && (value.position === null || (seq(value.position) && Number(value.position) >= 1)) && Array.isArray(value.incomingChallenges) && value.incomingChallenges.length <= 100 && value.incomingChallenges.every(challenge) && Array.isArray(value.outgoingChallenges) && value.outgoingChallenges.length <= 100 && value.outgoingChallenges.every(challenge)
   if (value.type === 'match-found') return exact(value, ['type', 'matchId', 'mode', 'opponent', 'side']) && id(value.matchId) && ['unranked', 'ranked'].includes(String(value.mode)) && opponent(value.opponent) && ['white', 'black'].includes(String(value.side))
   if (value.type === 'challenge-received' || value.type === 'challenge-updated') return exact(value, ['type', 'challenge']) && challenge(value.challenge)
   if (value.type === 'challenge-error') return exact(value, ['type', 'code']) && ['unauthorized', 'invalid-target', 'not-found', 'stale', 'unavailable', 'rate-limited'].includes(String(value.code))
@@ -88,4 +91,4 @@ export function isServerMessage(value: unknown): value is ServerMessage {
 }
 
 const opponent = (value: unknown): value is PublicOpponent => record(value) && exact(value, ['userId', 'username', 'botName']) && id(value.userId) && typeof value.username === 'string' && value.username.length <= 64 && typeof value.botName === 'string' && value.botName.length <= 64
-const challenge = (value: unknown): value is ChallengeSummary => record(value) && exact(value, ['id', 'challenger', 'challenged', 'mode', 'status', 'createdAt', 'expiresAt', 'matchId']) && id(value.id) && opponent(value.challenger) && opponent(value.challenged) && ['unranked', 'ranked'].includes(String(value.mode)) && ['pending', 'accepted', 'declined', 'cancelled', 'expired'].includes(String(value.status)) && typeof value.createdAt === 'string' && typeof value.expiresAt === 'string' && (value.matchId === null || id(value.matchId))
+const challenge = (value: unknown): value is ChallengeSummary => record(value) && (exact(value, ['id', 'challenger', 'challenged', 'mode', 'status', 'createdAt', 'expiresAt', 'matchId']) || exact(value, ['id', 'challenger', 'challenged', 'mode', 'ratingPool', 'status', 'createdAt', 'expiresAt', 'matchId'])) && id(value.id) && opponent(value.challenger) && opponent(value.challenged) && ['unranked', 'ranked'].includes(String(value.mode)) && (!('ratingPool' in value) || ([null, 'blitz', 'rapid', 'long'].includes(value.ratingPool as null) && ((value.mode === 'ranked') === (value.ratingPool !== null)))) && ['pending', 'accepted', 'declined', 'cancelled', 'expired'].includes(String(value.status)) && typeof value.createdAt === 'string' && typeof value.expiresAt === 'string' && (value.matchId === null || id(value.matchId))
