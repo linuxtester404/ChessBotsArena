@@ -55,6 +55,24 @@ describe('credentials-first registration', () => {
     expect(await screen.findByLabelText('Public username')).toBeTruthy()
     expect(fetch).toHaveBeenCalledWith('/auth/register/acknowledge', expect.objectContaining({ credentials: 'include' }))
   })
+
+  it('explains when browser cookie restrictions block continuation', async () => {
+    mockFetch((path) => {
+      if (path.endsWith('/start')) return json({ loginId: 'cba_secret', recoveryKey: 'cbar_secret', expiresAt: '2026-09-19T12:30:00Z' })
+      if (path.endsWith('/acknowledge')) return json({ error: 'registration_unavailable' }, 500)
+      return new Response(null, { status: 204 })
+    })
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('link', { name: /create your arena identity/i }))
+    fireEvent.click(screen.getByRole('button', { name: /generate my credentials/i }))
+    await screen.findByText('LOGIN ID')
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /I saved them/i }))
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/browser cookie restrictions may be blocking/i)
+    expect(screen.getByRole('button', { name: /generate my credentials/i })).toBeTruthy()
+  })
 })
 
 function localBotFile(filename: string, source: string) {
