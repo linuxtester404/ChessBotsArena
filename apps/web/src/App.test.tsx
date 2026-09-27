@@ -73,6 +73,22 @@ describe('credentials-first registration', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/browser cookie restrictions may be blocking/i)
     expect(screen.getByRole('button', { name: /generate my credentials/i })).toBeTruthy()
   })
+
+  it('continues from completed registration to the authenticated dashboard', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('link', { name: /create your arena identity/i }))
+    fireEvent.click(screen.getByRole('button', { name: /generate my credentials/i }))
+    await screen.findByText('LOGIN ID')
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /I saved them/i }))
+    fireEvent.change(await screen.findByLabelText('Public username'), { target: { value: 'KALI' } })
+    fireEvent.change(screen.getByLabelText('Bot name'), { target: { value: 'PHANTOM' } })
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }))
+
+    fireEvent.click(await screen.findByRole('link', { name: /continue to dashboard/i }))
+    expect(await screen.findByRole('heading', { name: /welcome back, kali/i })).toBeTruthy()
+    expect(window.location.pathname).toBe('/dashboard')
+  })
 })
 
 function localBotFile(filename: string, source: string) {
@@ -193,15 +209,15 @@ describe('local My Bot setup', () => {
     expect(screen.getAllByText('second.py').length).toBeGreaterThan(0)
   })
 
-  it('opens My Bot from the Dashboard setup action while match actions stay disabled', async () => {
+  it('opens My Bot while keeping completed Dashboard actions available', async () => {
     authenticate()
     window.history.replaceState({}, '', '/dashboard')
     render(<App />)
 
-    const setupActions = await screen.findAllByRole('link', { name: /^set up bot/i })
+    const setupActions = await screen.findAllByRole('link', { name: /^prepare bot/i })
     expect(setupActions).toHaveLength(2)
-    expect((screen.getByRole('button', { name: 'Find Opponent' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'View Matches' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('link', { name: 'Find Opponent' }).getAttribute('href')).toBe('/play')
+    expect(screen.getByRole('link', { name: 'View Matches' }).getAttribute('href')).toBe('/matches')
     const primarySetupAction = setupActions[0]
     if (!primarySetupAction) throw new Error('Expected a Dashboard setup action.')
     fireEvent.click(primarySetupAction)
@@ -273,6 +289,19 @@ describe('login and authenticated state', () => {
     const error = await screen.findByRole('alert')
     expect(error.textContent).toContain('Too many attempts. Please try again later.')
     expect(error.textContent).not.toContain('too_many_attempts')
+  })
+
+  it('distinguishes a temporary sign-in service failure from bad credentials', async () => {
+    mockFetch((path) => path.endsWith('/me')
+      ? json({ error: 'unauthenticated' }, 401)
+      : json({ error: 'internal_error' }, 503))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('link', { name: /sign in with login id/i }))
+    fireEvent.change(screen.getByLabelText('Login ID'), { target: { value: 'cba_private' } })
+    fireEvent.click(screen.getByRole('button', { name: /^sign in/i }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Sign-in service is temporarily unavailable.')
+    expect((screen.getByLabelText('Login ID') as HTMLInputElement).value).toBe('cba_private')
   })
 
   it('disables the accessible submit control while sign-in is pending', async () => {
@@ -505,6 +534,17 @@ describe('authenticated dashboard', () => {
     expect(screen.queryByText(/no match activity yet/i)).toBeNull()
   })
 
+  it('shows a bounded retry state when session bootstrap is unavailable', async () => {
+    mockFetch(() => json({ error: 'internal_error' }, 503))
+    window.history.replaceState({}, '', '/dashboard')
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: /could not check your session/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(window.location.pathname).toBe('/dashboard')
+    expect(screen.queryByLabelText('Login ID')).toBeNull()
+  })
+
   it('renders the authenticated app shell with honest dashboard states', async () => {
     mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : new Response(null, { status: 204 }))
     window.history.replaceState({}, '', '/dashboard')
@@ -515,7 +555,7 @@ describe('authenticated dashboard', () => {
     expect(navigation).toBeTruthy()
     expect(screen.getByRole('link', { name: /dashboard/i }).getAttribute('aria-current')).toBe('page')
     expect(screen.getAllByText('PHANTOM').length).toBeGreaterThan(0)
-    expect(screen.getByText('Bot setup not completed')).toBeTruthy()
+    expect(screen.getByText('Local file selected when you play')).toBeTruthy()
     expect(screen.getByText('No match activity yet.')).toBeTruthy()
     expect(await screen.findAllByText('Not established')).toHaveLength(6)
     for (const pool of ['Blitz', 'Rapid', 'Long']) expect(screen.getByRole('heading', { name: pool })).toBeTruthy()
@@ -526,8 +566,10 @@ describe('authenticated dashboard', () => {
     expect(within(navigation).getByRole('link', { name: /leaderboards/i }).getAttribute('href')).toBe('/leaderboards')
     expect(within(navigation).getByRole('link', { name: /tournaments/i }).getAttribute('href')).toBe('/tournaments')
     expect(screen.getByText('Create your account')).toBeTruthy()
-    expect(screen.getByText('Set up your bot')).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: /^set up bot/i })).toHaveLength(2)
+    expect(screen.getByText('Validate your local bot')).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: /^prepare bot/i })).toHaveLength(2)
+    expect(screen.getByRole('link', { name: 'Find Opponent' }).getAttribute('href')).toBe('/play')
+    expect(screen.getByRole('link', { name: 'View Matches' }).getAttribute('href')).toBe('/matches')
   })
 
   it('opens the dashboard from the authenticated landing page', async () => {

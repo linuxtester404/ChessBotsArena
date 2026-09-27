@@ -189,21 +189,22 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
             <p className="eyebrow">LOCAL CHECKS</p>
             <h2 id="local-checks-title">{validation.state === 'passed' ? 'Passed' : validation.state === 'attention' ? 'Needs attention' : 'Waiting for a file'}</h2>
             <p className="validation-message" role="status" aria-live="polite">{validation.message}</p>
-            <p className="panel-copy">These checks confirm only the selected file can be read, is nonempty, and is JavaScript or Python.</p>
+            <p className="panel-copy">These checks confirm the file is readable, nonempty, and uses a supported language. Runtime validation then executes it in the isolated local runner.</p>
             {selectedFile && validation.state === 'passed' && <button type="button" className="action-button" onClick={runRuntimeValidation} disabled={runtime.state === 'running'}>{runtime.state === 'running' ? 'Running…' : 'Run Runtime Validation'}</button>}
             {selectedFile && <p className="validation-message" role="status" aria-live="polite">{runtime.message}{runtime.move ? <><br />Returned move: {runtime.move}<br /><small>Your {selectedFile.language} bot executed successfully in the local isolated runner and returned a move accepted by the validation fixture. This does not yet make the bot competition-ready.</small></> : null}</p>}
             <button type="button" className="action-button" onClick={() => navigate('/test-room')}>Open Test Room</button>
           </section>
 
           <section className="next-panel" aria-labelledby="what-next-title">
-            <p className="eyebrow">WHAT HAPPENS NEXT</p>
-            <h2 id="what-next-title">More checks will follow</h2>
+            <p className="eyebrow">READY TO CONTINUE</p>
+            <h2 id="what-next-title">From validation to play</h2>
             <ol>
-              <li><b>1</b><span>Local file checks<small>Current phase</small></span></li>
-              <li><b>2</b><span>Bot API and runtime validation<small>Next phase</small></span></li>
-              <li><b>3</b><span>Test match<small>Future phase</small></span></li>
-              <li><b>4</b><span>Competitive eligibility<small>Future phase</small></span></li>
+              <li><b>1</b><span>Local file checks<small>Confirm file and language</small></span></li>
+              <li><b>2</b><span>Runtime validation<small>Run in the isolated browser runner</small></span></li>
+              <li><b>3</b><span>Test Room<small>Exercise controlled Bot API fixtures</small></span></li>
+              <li><b>4</b><span>Play<small>Choose the local file again for a match</small></span></li>
             </ol>
+            <button type="button" className="action-button" onClick={() => navigate('/play')}>Go to Play</button>
           </section>
         </section>
       </section>

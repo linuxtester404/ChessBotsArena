@@ -4,4 +4,6 @@
 .app-legal{margin-top:40px;color:#89a8ba;font-size:13px}
 .app-legal a,.shell footer a{color:#8ee6fa}
 .replay-controls{flex-wrap:wrap}
+.board-unavailable{display:grid;place-items:center;aspect-ratio:1;border:8px solid #172e3c;border-radius:8px;background:linear-gradient(135deg,#132432,#0b141f);color:#9db6c4;text-align:center;padding:20px}
+.match-summary{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:12px;color:#91adbd;font-size:13px}.match-summary strong{color:#e8f8ff;text-transform:capitalize}.match-participants>p{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:12px;border:1px solid #29465b;border-radius:8px;color:#a9bdc9}.match-participants>p strong{color:#f0fbff;font-variant-numeric:tabular-nums;font-size:18px}.match-participants>p small{grid-column:2/-1;color:#7894a5}.match-participants>p.active-turn{border-color:#6bdcf8;background:#102d3c}.live-match .play-card{padding:20px}.spectator-page>.replay-layout{margin-top:20px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8ee6fa;outline-offset:3px}
