@@ -11,6 +11,9 @@ export type MatchSnapshot = {
   initialFen?: string
   mode?: 'ranked' | 'unranked'
   ratingPool?: 'blitz' | 'rapid' | 'long' | null
+  origin?: 'manual' | 'auto-rivalry'
+  whiteCloudVersionId?: string | null
+  blackCloudVersionId?: string | null
   fen: string
   status: MatchStatus
   result: BotColor | 'draw' | null
@@ -70,6 +73,9 @@ export function createPostgresMatchRepository(db: Database): MatchRepository {
         invalidBlack: snapshot.invalid.black,
         failuresWhite: snapshot.failures.white,
         failuresBlack: snapshot.failures.black,
+        origin: snapshot.origin ?? 'manual',
+        whiteCloudVersionId: snapshot.whiteCloudVersionId ?? null,
+        blackCloudVersionId: snapshot.blackCloudVersionId ?? null,
         createdAt: new Date(snapshot.createdAt),
         startedAt: snapshot.startedAt ? new Date(snapshot.startedAt) : null,
         completedAt: snapshot.completedAt ? new Date(snapshot.completedAt) : null,
@@ -104,7 +110,7 @@ export function createPostgresMatchRepository(db: Database): MatchRepository {
 
 function fromRows(row: any, moves: any[]): MatchSnapshot {
   return {
-    id: row.id, whiteId: row.whiteUserId, blackId: row.blackUserId, initialFen: row.initialFen ?? START_FEN, mode: row.mode ?? 'unranked', ratingPool: row.ratingPool ?? null, fen: row.fen, status: row.status,
+    id: row.id, whiteId: row.whiteUserId, blackId: row.blackUserId, initialFen: row.initialFen ?? START_FEN, mode: row.mode ?? 'unranked', ratingPool: row.ratingPool ?? null, ...(row.origin === 'auto-rivalry' ? { origin: 'auto-rivalry' as const, whiteCloudVersionId: row.whiteCloudVersionId ?? null, blackCloudVersionId: row.blackCloudVersionId ?? null } : {}), fen: row.fen, status: row.status,
     result: row.result, reason: row.reason, sequence: row.sequence, clocks: row.clocks as { white: number; black: number },
     turnId: row.turnId, seed: row.seed, ready: { white: row.readyWhite, black: row.readyBlack },
     invalid: { white: row.invalidWhite, black: row.invalidBlack }, failures: { white: row.failuresWhite, black: row.failuresBlack },

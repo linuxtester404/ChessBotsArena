@@ -30,7 +30,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
           <Link className={`nav-item${leaderboardActive ? ' active' : ''}`} aria-current={leaderboardActive ? 'page' : undefined} to="/leaderboards"><span>≋</span>Leaderboards</Link>
           <Link className={`nav-item${location.pathname.startsWith('/tournaments') ? ' active' : ''}`} aria-current={location.pathname.startsWith('/tournaments') ? 'page' : undefined} to="/tournaments"><span>◇</span>Tournaments</Link>
         </nav>
-        <p className="sidebar-note">Bot source stays local. Choose your file again when entering a live match.</p>
+        <p className="sidebar-note">Local Bot stays on this device. Cloud Bot requires explicit upload consent.</p>
       </aside>
       <section className="app-main">
         <header className="app-header">
@@ -41,7 +41,7 @@ export function AppShell({ user, busy, logout, children }: AppShellProps) {
           <button className="logout-button" type="button" disabled={busy} onClick={logout}>{busy ? 'Signing out…' : 'Logout'}</button>
         </header>
         {children}
-        <footer className="app-legal"><Link to="/rules">Rules</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/help">Help</Link></footer>
+        <footer className="app-legal"><Link to="/rules">Rules</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/help">Help</Link> · <Link to="/support">Support</Link></footer>
       </section>
     </main>
   )

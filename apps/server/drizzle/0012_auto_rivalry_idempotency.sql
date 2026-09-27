@@ -1,0 +1,2 @@
+ALTER TABLE "auto_rivalry_state" ADD COLUMN "last_completed_match_id" uuid;--> statement-breakpoint
+ALTER TABLE "auto_rivalry_state" ADD CONSTRAINT "auto_rivalry_state_last_completed_match_id_matches_id_fk" FOREIGN KEY ("last_completed_match_id") REFERENCES "public"."matches"("id") ON DELETE set null ON UPDATE no action;

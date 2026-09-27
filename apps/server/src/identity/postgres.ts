@@ -1,14 +1,14 @@
 import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
-import { authRateLimits, challenges, matchMoves, matches, matchmakingQueue, pendingRecoveries, pendingRegistrations, sessions, users } from './schema'
+import { authRateLimits, autoRivalryState, challenges, cloudBotVersions, matchMoves, matches, matchmakingQueue, pendingRecoveries, pendingRegistrations, pendingStreamingOAuth, sessions, streamingConnections, users } from './schema'
 import type { IdentityQueries, IdentityStore, IdentityTransaction, RegistrationQueries, RegistrationStore, RegistrationTransaction } from './store'
 
 /** Constructing Pool is lazy; no connection is opened until a query runs. */
 export function createDatabase(connectionString: string) {
   if (!connectionString) throw new Error('DATABASE_URL is required')
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 })
-  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, pendingRecoveries, authRateLimits, matches, matchMoves, matchmakingQueue, challenges } })
+  const db = drizzle(pool, { schema: { users, sessions, pendingRegistrations, pendingRecoveries, pendingStreamingOAuth, authRateLimits, matches, matchMoves, matchmakingQueue, challenges, cloudBotVersions, autoRivalryState, streamingConnections } })
   return { db, ready: async () => { await pool.query('SELECT 1') }, close: () => pool.end() }
 }
 

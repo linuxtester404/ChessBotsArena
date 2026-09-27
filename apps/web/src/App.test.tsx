@@ -14,9 +14,11 @@ function json(body: unknown, status = 200) {
   })
 }
 
-function mockFetch(handler: (path: string) => Response | Promise<Response>) {
+function mockFetch(handler: (path: string) => Response | Promise<Response>, autoRivalryResponse?: Response) {
   vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
     if (String(input) === '/competitive/me') return json({ pools: ['blitz', 'rapid', 'long'].map(pool => ({ pool, established: false, rating: null, rank: null, record: { matches: 0, wins: 0, draws: 0, losses: 0 }, lastRatedAt: null })), season: null, career: { matches: 0, wins: 0, draws: 0, losses: 0 } })
+    if (String(input) === '/auto-rivalry/me') return autoRivalryResponse ?? json({ since: '2026-09-27T00:00:00.000Z', games: 0, wins: 0, draws: 0, losses: 0, ratingMovement: 0, settlementsPending: 0, recent: [] })
+    if (String(input) === '/streaming/status') return json({ providers: ['twitch', 'kick'].map((provider) => ({ provider, configured: false, connected: false, displayName: null, connectedAt: null })) })
     return handler(String(input))
   }))
 }
@@ -127,7 +129,7 @@ describe('local My Bot setup', () => {
 
     expect(await screen.findByRole('heading', { name: /^my bot$/i })).toBeTruthy()
     expect(window.location.pathname).toBe('/my-bot')
-    expect(screen.getByText(/your source file stays on this device/i)).toBeTruthy()
+    expect(screen.getByText(/local bot source stays on this device/i)).toBeTruthy()
     expect(screen.getByText('No local bot file selected.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Select Bot File' })).toBeTruthy()
     expect(screen.getByLabelText('Select Bot File').getAttribute('accept')).toBe('.js,.py')
@@ -570,6 +572,8 @@ describe('authenticated dashboard', () => {
     expect(screen.getAllByRole('link', { name: /^prepare bot/i })).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'Find Opponent' }).getAttribute('href')).toBe('/play')
     expect(screen.getByRole('link', { name: 'View Matches' }).getAttribute('href')).toBe('/matches')
+    expect(screen.getAllByText(/Requires provider configuration/)).toHaveLength(2)
+    expect((screen.getByRole('button', { name: 'Connect Twitch' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('opens the dashboard from the authenticated landing page', async () => {
@@ -580,6 +584,27 @@ describe('authenticated dashboard', () => {
 
     expect(await screen.findByRole('heading', { name: /welcome back, kali/i })).toBeTruthy()
     expect(window.location.pathname).toBe('/dashboard')
+  })
+
+  it('shows streaming callback status from the protected path', async () => {
+    window.history.replaceState({}, '', '/dashboard/streaming/connected')
+    mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : new Response(null, { status: 204 }))
+    render(<App />)
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Provider account connected.')
+  })
+
+  it('reports unsettled Auto Rivalry results as pending without inventing rating movement', async () => {
+    window.history.replaceState({}, '', '/dashboard')
+    mockFetch((path) => path.endsWith('/me') ? json({ user: publicIdentity }) : new Response(null, { status: 204 }), json({
+      since: '2026-09-27T00:00:00.000Z', games: 1, wins: 1, draws: 0, losses: 0, ratingMovement: null,
+      settlementsPending: 1, recent: [{ matchId: 'match-pending', opponent: 'Rival', result: 'win', ratingDelta: null, completedAt: '2026-09-27T00:30:00.000Z' }],
+    }))
+    render(<App />)
+
+    expect(await screen.findByText('Rating movement: settlement pending')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('1 rating settlement is still processing.')
+    expect(screen.getByText(/rating pending/)).toBeTruthy()
   })
 
   it('logs out from the shell and removes protected dashboard content', async () => {

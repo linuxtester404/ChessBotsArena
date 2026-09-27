@@ -1,2 +1,2 @@
-// Placeholder only. Shared utilities are added as approved features need them.
+// This workspace package currently has no utility used by more than one package.
 export const SHARED_PACKAGE_VERSION = '0.0.0' as const

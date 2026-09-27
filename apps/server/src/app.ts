@@ -1,5 +1,5 @@
 import cookie from '@fastify/cookie'
-import Fastify from 'fastify'
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { PENDING_REGISTRATION_LIFETIME_MS, RegistrationError } from './identity/registration'
 import { PENDING_RECOVERY_LIFETIME_MS, RecoveryError } from './identity/recovery'
 import { AuthenticationError } from './identity/service'
@@ -9,6 +9,10 @@ import { MatchmakingService } from './match/matchmaking'
 import { createCompetitiveService } from './competitive/service'
 import { PublicReadError, type HistoryFilters, createPublicReadService } from './public/service'
 import { TournamentError, TournamentService } from './tournament/service'
+import { CloudBotError, type CloudBotService } from './cloud-bot/service'
+import { CLOUD_BOT_SOURCE_MAX_BYTES } from './cloud-bot/source'
+import { StreamingIntegrationError, type StreamingIntegrationService } from './streaming/service.js'
+import type { StreamProvider } from './streaming/config.js'
 
 const REGISTRATION_COOKIE = '__Host-cba_registration'
 const SESSION_COOKIE = '__Host-cba_session'
@@ -56,6 +60,9 @@ export function createApp(options: {
   competitive?: ReturnType<typeof createCompetitiveService>
   publicReads?: ReturnType<typeof createPublicReadService>
   tournaments?: TournamentService
+  cloudBots?: Pick<CloudBotService, 'list' | 'upload' | 'setEnabled' | 'setAutoRivalry' | 'delete'>
+  autoRivalrySummary?: (userId: string) => Promise<{ since: string; games: number; wins: number; draws: number; losses: number; ratingMovement: number | null; settlementsPending: number; recent: { matchId: string; opponent: string; result: 'win' | 'draw' | 'loss'; ratingDelta: number | null; completedAt: string }[] }>
+  streaming?: Pick<StreamingIntegrationService, 'status' | 'start' | 'complete' | 'disconnect'>
   opponents?: (query: string, userId: string) => Promise<readonly { userId: string; username: string; botName: string }[]>
 }) {
   if (!options.appOrigin) throw new Error('CBA_APP_ORIGIN is required')
@@ -126,6 +133,45 @@ export function createApp(options: {
     reply.headers(noStore)
     if (!options.readiness) return reply.code(503).send({ status: 'unavailable' })
     try { await options.readiness(); return { status: 'ready' } } catch { return reply.code(503).send({ status: 'unavailable' }) }
+  })
+
+  app.get('/cloud-bot/versions', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.cloudBots) return reply.code(503).send({ error: 'cloud_bot_unavailable' })
+    try { return { versions: await options.cloudBots.list(identity.id) } }
+    catch { return reply.code(503).send({ error: 'cloud_bot_unavailable' }) }
+  })
+
+  app.post<{ Body: unknown }>('/cloud-bot/versions', { bodyLimit: 220 * 1024 }, async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.cloudBots) return reply.code(503).send({ error: 'cloud_bot_unavailable' })
+    const body = request.body
+    if (!isCloudBotUploadBody(body)) return reply.code(400).send({ error: 'invalid_request' })
+    if (Buffer.byteLength(body.source, 'utf8') > CLOUD_BOT_SOURCE_MAX_BYTES) return reply.code(413).send({ error: 'source_too_large' })
+    try { return { version: await options.cloudBots.upload(identity.id, body) } }
+    catch (error) { return cloudBotErrorReply(reply, error) }
+  })
+
+  app.post<{ Params: { versionId: string } }>('/cloud-bot/versions/:versionId/enable', async (request, reply) => {
+    return updateCloudBot(request, reply, options, (ownerId) => options.cloudBots!.setEnabled(ownerId, request.params.versionId, true))
+  })
+  app.post<{ Params: { versionId: string } }>('/cloud-bot/versions/:versionId/disable', async (request, reply) => {
+    return updateCloudBot(request, reply, options, (ownerId) => options.cloudBots!.setEnabled(ownerId, request.params.versionId, false))
+  })
+  app.post<{ Params: { versionId: string }; Body: unknown }>('/cloud-bot/versions/:versionId/auto-rivalry', async (request, reply) => {
+    const body = request.body
+    if (!isEnabledBody(body)) return reply.code(400).send({ error: 'invalid_request' })
+    return updateCloudBot(request, reply, options, (ownerId) => options.cloudBots!.setAutoRivalry(ownerId, request.params.versionId, body.enabled))
+  })
+  app.post<{ Params: { versionId: string } }>('/cloud-bot/versions/:versionId/delete', async (request, reply) => {
+    return updateCloudBot(request, reply, options, async (ownerId) => { await options.cloudBots!.delete(ownerId, request.params.versionId); return { deleted: true } })
   })
 
   app.post('/auth/register/start', async (request, reply) => {
@@ -254,6 +300,61 @@ export function createApp(options: {
     return options.competitive.profile(identity.id)
   })
 
+  app.get('/auto-rivalry/me', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.autoRivalrySummary) return reply.code(503).send({ error: 'unavailable' })
+    return options.autoRivalrySummary(identity.id)
+  })
+
+  app.get('/streaming/status', async (request, reply) => {
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.streaming) return { providers: (['twitch', 'kick'] as const).map((provider) => ({ provider, configured: false, connected: false, displayName: null, connectedAt: null })) }
+    return options.streaming.status(identity.id)
+  })
+
+  app.post<{ Params: { provider: string } }>('/streaming/:provider/connect', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.streaming || !isStreamProvider(request.params.provider)) return reply.code(503).send({ error: 'provider_unconfigured' })
+    try { return { authorizationUrl: await options.streaming.start(identity.id, request.params.provider) } }
+    catch (error) { if (error instanceof StreamingIntegrationError) return reply.code(error.code === 'unconfigured' ? 503 : 503).send({ error: 'provider_unconfigured' }); throw error }
+  })
+
+  app.get<{ Params: { provider: string }; Querystring: { code?: string; state?: string; error?: string } }>('/streaming/:provider/callback', async (request, reply) => {
+    const returnTo = new URL('/dashboard', options.appOrigin)
+    if (request.query.error) { returnTo.pathname = '/dashboard/streaming/cancelled'; return reply.redirect(returnTo.toString()) }
+    const provider = request.params.provider
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!options.streaming || !isStreamProvider(provider) || !request.query.code || !request.query.state || !identity) {
+      returnTo.pathname = options.streaming ? '/dashboard/streaming/failed' : '/dashboard/streaming/unconfigured'
+      return reply.redirect(returnTo.toString())
+    }
+    try { await options.streaming.complete(provider, request.query.state, request.query.code, identity.id); returnTo.pathname = '/dashboard/streaming/connected' }
+    catch { returnTo.pathname = '/dashboard/streaming/failed' }
+    return reply.headers(noStore).redirect(returnTo.toString())
+  })
+
+  app.post<{ Params: { provider: string } }>('/streaming/:provider/disconnect', async (request, reply) => {
+    if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+    reply.headers(noStore)
+    const token = request.cookies[SESSION_COOKIE]
+    const identity = token && options.session ? await options.session.validateSession(token) : null
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+    if (!options.streaming || !isStreamProvider(request.params.provider)) return reply.code(503).send({ error: 'provider_unconfigured' })
+    await options.streaming.disconnect(identity.id, request.params.provider)
+    return { ok: true }
+  })
+
   app.get<{ Params: { matchId: string } }>('/competitive/matches/:matchId/rating', async (request, reply) => {
     reply.headers(noStore)
     const token = request.cookies[SESSION_COOKIE]
@@ -363,6 +464,26 @@ export function createApp(options: {
   return app
 }
 
+async function updateCloudBot(request: FastifyRequest<{ Params: { versionId: string } }>, reply: FastifyReply,
+  options: { appOrigin: string; session?: SessionHttpService; cloudBots?: Pick<CloudBotService, 'setEnabled' | 'setAutoRivalry' | 'delete'> },
+  action: (ownerId: string) => Promise<unknown>) {
+  if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+  reply.headers({ 'cache-control': 'no-store' })
+  if (!/^[0-9a-f-]{36}$/i.test(request.params.versionId)) return reply.code(404).send({ error: 'not_found' })
+  const token = request.cookies[SESSION_COOKIE]
+  const identity = token && options.session ? await options.session.validateSession(token) : null
+  if (!identity) return reply.code(401).send({ error: 'unauthorized' })
+  if (!options.cloudBots) return reply.code(503).send({ error: 'cloud_bot_unavailable' })
+  try { return await action(identity.id) }
+  catch (error) { return cloudBotErrorReply(reply, error) }
+}
+
+function cloudBotErrorReply(reply: FastifyReply, error: unknown) {
+  if (!(error instanceof CloudBotError)) return reply.code(503).send({ error: 'cloud_bot_unavailable' })
+  const status = error.code === 'not_found' ? 404 : error.code === 'source_too_large' ? 413 : error.code === 'storage_unavailable' || error.code === 'key_unavailable' || error.code === 'execution_unavailable' ? 503 : 400
+  return reply.code(status).send({ error: error.code })
+}
+
 function isCompletionBody(body: unknown): body is { username: string; botName: string } {
   return typeof body === 'object' && body !== null &&
     typeof (body as { username?: unknown }).username === 'string' &&
@@ -382,3 +503,14 @@ function isTournamentRegistrationBody(body: unknown): body is { declaredVersion:
 function isPredictionBody(body: unknown): body is { prediction: 'white' | 'black' } {
   return typeof body === 'object' && body !== null && Object.keys(body).length === 1 && ((body as { prediction?: unknown }).prediction === 'white' || (body as { prediction?: unknown }).prediction === 'black')
 }
+function isCloudBotUploadBody(body: unknown): body is { consent: boolean; label: string; language: 'javascript' | 'python'; source: string } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false
+  const value = body as Record<string, unknown>
+  return Object.keys(value).length === 4 && Object.keys(value).every((key) => ['consent', 'label', 'language', 'source'].includes(key)) &&
+    typeof value.consent === 'boolean' && typeof value.label === 'string' &&
+    (value.language === 'javascript' || value.language === 'python') && typeof value.source === 'string'
+}
+function isEnabledBody(body: unknown): body is { enabled: boolean } {
+  return typeof body === 'object' && body !== null && !Array.isArray(body) && Object.keys(body).length === 1 && typeof (body as { enabled?: unknown }).enabled === 'boolean'
+}
+function isStreamProvider(value: string): value is StreamProvider { return value === 'twitch' || value === 'kick' }

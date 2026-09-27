@@ -21,7 +21,16 @@ The production repository is `C:\Users\lapto\Documents\ChessBotsArena\Production
 
 - Accounts are anonymous: no email, phone, or real name is required. The private Login ID and Recovery Key are separate from the public username. Each account has one persistent main bot identity.
 - Never log or expose Login IDs, Recovery Keys, raw session tokens, the credential pepper, bot source, or local bot paths.
-- Bot source remains on the user's device. The production backend must never permanently store source text, uploaded source files, source blobs, archived source, local source paths, or runner source payload history.
+- Local Bot source remains on the user's device. The production backend must never permanently store local source text, files, blobs, archives, paths, or runner source payload history.
+- Local V1 versus V2 comparisons reuse the isolated runner and chess core. Their source, labels, and result details must never reach an API, server, database, log, URL, or WebSocket. Keep the bounded comparison limit centralized.
+- Cloud Bot is separate from Local Bot and requires explicit consent for each source upload. Store only AES-256-GCM ciphertext in private S3-compatible storage and metadata/checksum in SQL; bind ciphertext to owner/version context. Never log or return source, object keys, storage credentials, or key material. Fail closed when key, private storage, or isolated executor configuration is missing. Owner-facing APIs expose metadata only; source reads belong to the trusted execution boundary.
+- Disabling Cloud Bot must prevent future turns before source deletion begins. Auto Rivalry may only schedule eligible Cloud Bot versions through the existing authoritative match engine, clocks, result, and rating settlement. A Cloud Bot configuration must never make a Local Bot upload happen implicitly.
+- Auto Rivalry candidate selection must atomically claim durable per-version scheduler rows, enforce the active-match/window/cooldown/backoff limits, and carry an idempotent lease through durable match creation. Reconcile completion after restart; resume an active match by requesting a fresh authoritative turn. Do not enable Auto Rivalry until storage, key, sandbox executor, and scheduler invocation are all configured.
+- A delayed Auto Rivalry completion may update scheduler state only if that row still references the same active match; stale completions must not clear a newer match.
+- Automatic match summaries are owner-only and derive results/rating movement from persisted authoritative matches and settlement events. Report pending settlement explicitly; never infer zero rating movement while a settlement is outstanding.
+- Sharing and Streamer Mode use public, completed ranked data or the explicitly public spectator channel only. Never share unranked private match data, Cloud Bot source, turn correlation values, or participant controls. Streamer Mode is read-only.
+- Community execution relies on isolated local runtimes and hardware-dependent timing; Cloud Bot requires a separately configured external sandbox. Neither is Verified Mode or a cheat-proof claim. Standardized trusted compute requires a separate implementation.
+- Donations remain optional external links; no card data, wallet, wager, paid rating advantage, or paid matchmaking advantage belongs in the application.
 
 ## Bot execution
 

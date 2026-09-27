@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { PublicIdentity } from './api'
 import { AppShell } from './AppShell'
+import { CloudBotPanel } from './CloudBotPanel'
 import { createRunnerBridge } from './runner-bridge'
 import { LOCAL_RUNTIME_FIXTURE } from './runtime-fixture'
 import './my-bot.css'
@@ -35,6 +36,7 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
   const [validation, setValidation] = useState<Validation>({ state: 'initial', message: 'No local bot file selected.' })
   const [busy, setBusy] = useState(false)
   const [runtime, setRuntime] = useState<Runtime>({ state: 'initial', message: 'Not run.' })
+  const [mode, setMode] = useState<'local' | 'cloud'>('local')
 
   useEffect(() => {
     bridgeRef.current = createRunnerBridge()
@@ -153,15 +155,20 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
           <p><b>{user.botName}</b> is owned by <b>{user.username}</b>.</p>
         </header>
 
+        <nav className="bot-mode-switch" aria-label="Bot execution mode">
+          <button type="button" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>Local Bot</button>
+          <button type="button" aria-pressed={mode === 'cloud'} onClick={() => setMode('cloud')}>Cloud Bot</button>
+        </nav>
+
         <section className="bot-privacy" aria-label="Bot source privacy">
           <span>◈</span>
           <div>
-            <strong>Your source file stays on this device.</strong>
-            <p>ChessBots Arena does not permanently store your bot source. Only match results and approved bot metadata will be stored by the platform.</p>
+            <strong>Local Bot source stays on this device.</strong>
+            <p>Cloud Bot is separate and uploads selected source only after explicit consent. Public profiles, matches, streams, and share links never include source.</p>
           </div>
         </section>
 
-        <section className="my-bot-grid">
+        {mode === 'cloud' ? <CloudBotPanel /> : <section className="my-bot-grid">
           <section className="local-file-panel" aria-labelledby="local-file-title">
             <p className="eyebrow">LOCAL BOT FILE</p>
             <h2 id="local-file-title">{selectedFile ? selectedFile.filename : 'Choose your bot file'}</h2>
@@ -206,7 +213,7 @@ export function MyBot({ user, logout }: { user: PublicIdentity; logout: () => Pr
             </ol>
             <button type="button" className="action-button" onClick={() => navigate('/play')}>Go to Play</button>
           </section>
-        </section>
+        </section>}
       </section>
     </AppShell>
   )

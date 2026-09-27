@@ -35,6 +35,22 @@ it('rejects unsupported and empty files without running the suite', async () => 
   expect((screen.getByRole('button', { name: 'Run Test Suite' }) as HTMLButtonElement).disabled).toBe(true)
 })
 
+it('keeps version files local while allowing each version to be replaced or removed', async () => {
+  page()
+  const a = new File(['export function chooseMove() {}'], 'version-a.js')
+  const b = new File(['def choose_move(input): return input.legalMoves[0]'], 'version-b.py')
+  Object.defineProperty(a, 'text', { value: vi.fn().mockResolvedValue('export function chooseMove() {}') })
+  Object.defineProperty(b, 'text', { value: vi.fn().mockResolvedValue('def choose_move(input): return input.legalMoves[0]') })
+  fireEvent.change(screen.getByLabelText('Select Version A Bot File'), { target: { files: [a] } })
+  expect(await screen.findByText(/Version A is ready locally/)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Select Version B Bot File'), { target: { files: [b] } })
+  expect(await screen.findByText(/Version B is ready locally/)).toBeTruthy()
+  expect(screen.getByLabelText('Replace Version A Bot File')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Version B' }))
+  expect(screen.getByLabelText('Select Version B Bot File')).toBeTruthy()
+  expect(screen.queryByText('export function chooseMove() {}')).toBeNull()
+})
+
 it('reports a bounded partial failure without exposing runner details', async () => {
   bridge.run.mockImplementation((_source: string, input: typeof LOCAL_RUNTIME_FIXTURES[number]['input']) => input === LOCAL_RUNTIME_FIXTURES[1]?.input
     ? Promise.resolve({ type: 'js-bot-result', runId: 'run', ok: false, error: { code: 'runtime-error', message: 'PRIVATE traceback' } } as RunnerResult)

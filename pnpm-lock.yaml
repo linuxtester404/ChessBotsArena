@@ -84,6 +84,9 @@ importers:
       '@chessbots-arena/bot-api':
         specifier: workspace:*
         version: link:../../packages/bot-api
+      '@chessbots-arena/chess-core':
+        specifier: workspace:*
+        version: link:../../packages/chess-core
       '@chessbots-arena/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

@@ -126,6 +126,9 @@ export const matches = pgTable(
     reason: text('reason'),
     mode: text('mode').notNull().default('unranked'),
     ratingPool: text('rating_pool'),
+    origin: text('origin').notNull().default('manual'),
+    whiteCloudVersionId: uuid('white_cloud_version_id'),
+    blackCloudVersionId: uuid('black_cloud_version_id'),
     sequence: integer('sequence').notNull(),
     turnStartedAt: timestamp('turn_started_at', { withTimezone: true }),
     turnId: text('turn_id'),
@@ -141,7 +144,7 @@ export const matches = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status), index('matches_completed_idx').on(table.completedAt, table.id), check('matches_rating_classification_check', sql`(${table.mode} = 'unranked' AND ${table.ratingPool} IS NULL) OR (${table.mode} = 'ranked' AND ${table.ratingPool} IN ('blitz', 'rapid', 'long'))`)],
+  (table) => [index('matches_white_user_idx').on(table.whiteUserId), index('matches_black_user_idx').on(table.blackUserId), index('matches_status_idx').on(table.status), index('matches_completed_idx').on(table.completedAt, table.id), check('matches_rating_classification_check', sql`(${table.mode} = 'unranked' AND ${table.ratingPool} IS NULL) OR (${table.mode} = 'ranked' AND ${table.ratingPool} IN ('blitz', 'rapid', 'long'))`), check('matches_origin_check', sql`${table.origin} IN ('manual', 'auto-rivalry')`), check('matches_cloud_origin_check', sql`(${table.origin} = 'manual' AND ${table.whiteCloudVersionId} IS NULL AND ${table.blackCloudVersionId} IS NULL) OR (${table.origin} = 'auto-rivalry' AND ${table.whiteCloudVersionId} IS NOT NULL AND ${table.blackCloudVersionId} IS NOT NULL)`) ],
 )
 
 export const matchMoves = pgTable(
@@ -305,3 +308,61 @@ export const tournamentPredictions = pgTable('tournament_predictions', {
   side: text('side').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [primaryKey({ columns: [table.matchId, table.userId], name: 'tournament_predictions_pk' }), check('tournament_predictions_side_check', sql`${table.side} IN ('white', 'black')`)])
+
+/** Encrypted Cloud Bot object metadata only. Plaintext source has no SQL column. */
+export const cloudBotVersions = pgTable('cloud_bot_versions', {
+  id: uuid('id').primaryKey(),
+  ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  language: text('language').notNull(),
+  checksum: text('checksum').notNull(),
+  objectKey: text('object_key').notNull(),
+  sourceBytes: integer('source_bytes').notNull(),
+  enabled: boolean('enabled').notNull().default(false),
+  autoRivalry: boolean('auto_rivalry').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('cloud_bot_versions_owner_created_idx').on(table.ownerId, table.createdAt),
+  uniqueIndex('cloud_bot_versions_one_enabled_idx').on(table.ownerId).where(sql`${table.enabled} = true`),
+  check('cloud_bot_versions_language_check', sql`${table.language} IN ('javascript', 'python')`),
+  check('cloud_bot_versions_size_check', sql`${table.sourceBytes} BETWEEN 1 AND 32768`),
+  check('cloud_bot_versions_checksum_check', sql`${table.checksum} ~ '^[0-9a-f]{64}$'`),
+  check('cloud_bot_versions_label_check', sql`length(${table.label}) BETWEEN 1 AND 64`),
+])
+
+/** Durable scheduling limits and leases for opt-in unattended Cloud Bot matches. */
+export const autoRivalryState = pgTable('auto_rivalry_state', {
+  cloudBotVersionId: uuid('cloud_bot_version_id').primaryKey().references(() => cloudBotVersions.id, { onDelete: 'cascade' }),
+  ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull().defaultNow(),
+  scheduledInWindow: integer('scheduled_in_window').notNull().default(0),
+  nextEligibleAt: timestamp('next_eligible_at', { withTimezone: true }).notNull().defaultNow(),
+  failureCount: integer('failure_count').notNull().default(0),
+  lastCompletedMatchId: uuid('last_completed_match_id').references(() => matches.id, { onDelete: 'set null' }),
+  leaseToken: text('lease_token'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
+  activeMatchId: uuid('active_match_id').references(() => matches.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('auto_rivalry_state_eligible_idx').on(table.nextEligibleAt, table.leaseUntil), index('auto_rivalry_state_owner_idx').on(table.ownerId), check('auto_rivalry_state_counts_check', sql`${table.scheduledInWindow} >= 0 AND ${table.failureCount} >= 0`)])
+
+/** Provider OAuth tokens are encrypted before persistence; this table contains no raw tokens. */
+export const streamingConnections = pgTable('streaming_connections', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull(),
+  externalUserId: text('external_user_id').notNull(),
+  displayName: text('display_name').notNull(),
+  encryptedTokens: text('encrypted_tokens').notNull(),
+  connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('streaming_connections_owner_provider_idx').on(table.ownerId, table.provider), check('streaming_connections_provider_check', sql`${table.provider} IN ('twitch', 'kick')`), check('streaming_connections_encrypted_tokens_check', sql`length(${table.encryptedTokens}) <= 24576`)])
+
+/** Single-use, short-lived OAuth correlation state; only a digest of state is stored. */
+export const pendingStreamingOAuth = pgTable('pending_streaming_oauth', {
+  stateDigest: text('state_digest').primaryKey(),
+  ownerId: uuid('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull(),
+  verifierCiphertext: text('verifier_ciphertext').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (table) => [index('pending_streaming_oauth_expiry_idx').on(table.expiresAt), check('pending_streaming_oauth_provider_check', sql`${table.provider} IN ('twitch', 'kick')`)])
