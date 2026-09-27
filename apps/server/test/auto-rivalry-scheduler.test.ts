@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { autoRivalryCompletionUpdate, AUTO_RIVALRY_POLICY, AutoRivalryScheduler, type AutoRivalryRepository, type AutoRivalryReservation } from '../src/cloud-bot/auto-rivalry.js'
 import type { MatchSnapshot } from '../src/match/persistence.js'
+import { InMemoryMatchRepository } from '../src/match/persistence.js'
 import { MatchService } from '../src/match/service.js'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -17,6 +18,7 @@ class AtomicReservationRepository implements AutoRivalryRepository {
     return { token, whiteOwnerId: id(1), blackOwnerId: id(2), whiteVersionId: id(11), blackVersionId: id(12) }
   }
   async attachMatch(_reservation: AutoRivalryReservation, matchId: string) { this.attached.push(matchId); return true }
+  async isAttached(matchId: string) { return this.attached.includes(matchId) }
   async release() { this.released++ }
   async complete() {}
 }
@@ -42,6 +44,26 @@ describe('Auto Rivalry scheduling', () => {
     const scheduler = new AutoRivalryScheduler(repository, matches)
     await expect(scheduler.runOnce()).resolves.toBeNull()
     expect(repository.released).toBe(1)
+  })
+
+  it('resumes a claimed waiting match after restart and cancels an orphan before it can run', async () => {
+    const repository = new AtomicReservationRepository()
+    const durable = new InMemoryMatchRepository()
+    const beforeRestart = new MatchService(undefined, undefined, undefined, false, durable)
+    const classification = { mode: 'ranked' as const, ratingPool: 'blitz' as const, origin: 'auto-rivalry' as const, whiteCloudVersionId: id(11), blackCloudVersionId: id(12) }
+    const claimedId = await beforeRestart.createDurable(id(1), id(2), classification)
+    const orphanId = await beforeRestart.createDurable(id(3), id(4), classification)
+    repository.attached.push(claimedId)
+    const restored = new MatchService(undefined, undefined, undefined, false, durable)
+    await restored.restoreAll()
+    const scheduler = new AutoRivalryScheduler(repository, restored)
+    await scheduler.recoverWaiting((await durable.load(claimedId))!)
+    await scheduler.recoverWaiting((await durable.load(orphanId))!)
+    expect(restored.state(claimedId)?.status).toBe('active')
+    expect(restored.state(orphanId)?.status).toBe('cancelled')
+    expect((await durable.load(orphanId))?.status).toBe('cancelled')
+    await scheduler.recoverWaiting((await durable.load(claimedId))!)
+    expect(restored.state(claimedId)?.status).toBe('active')
   })
 
   it('uses exponential capped backoff only for the Cloud Bot responsible for a technical loss', () => {

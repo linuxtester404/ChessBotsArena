@@ -62,6 +62,11 @@ describe('Twitch and Kick integration boundary', () => {
     await expect(service.complete('twitch', state, 'auth-code', owner)).rejects.toBeInstanceOf(StreamingIntegrationError)
     await service.disconnect(owner, 'twitch')
     expect(await repository.getConnection(owner, 'twitch')).toBeNull()
+    const [revokeUrl, revokeInit] = request.mock.calls.find(([input]) => String(input).includes('/oauth2/revoke'))!
+    expect(new URL(String(revokeUrl)).search).toBe('')
+    expect(revokeInit?.headers).toMatchObject({ 'content-type': 'application/x-www-form-urlencoded' })
+    expect(new URLSearchParams(String(revokeInit?.body)).get('token')).toBe('access-secret')
+    expect(new URLSearchParams(String(revokeInit?.body)).get('client_id')).toBe('client-id')
   })
 
   it('uses Kick PKCE and binds callback completion to the authenticated owner', async () => {
@@ -82,6 +87,12 @@ describe('Twitch and Kick integration boundary', () => {
     await service.complete('kick', state, 'auth-code', owner)
     expect(challenge).toBe(createHash('sha256').update(verifier).digest('base64url'))
     expect((await service.status(owner)).providers[1]).toMatchObject({ provider: 'kick', connected: true, displayName: 'Kick Streamer' })
+    await service.disconnect(owner, 'kick')
+    const [revokeUrl, revokeInit] = request.mock.calls.find(([input]) => String(input).includes('/oauth/revoke'))!
+    expect(new URL(String(revokeUrl)).search).toBe('')
+    expect(revokeInit?.headers).toMatchObject({ 'content-type': 'application/x-www-form-urlencoded' })
+    expect(new URLSearchParams(String(revokeInit?.body)).get('token')).toBe('kick-refresh')
+    expect(new URLSearchParams(String(revokeInit?.body)).get('token_hint_type')).toBe('refresh_token')
   })
 })
 

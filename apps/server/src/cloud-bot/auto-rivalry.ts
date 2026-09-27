@@ -28,6 +28,7 @@ export function autoRivalryCompletionUpdate(snapshot: MatchSnapshot, versionId: 
 export interface AutoRivalryRepository {
   reservePair(now: Date, policy: typeof AUTO_RIVALRY_POLICY, token: string): Promise<AutoRivalryReservation | null>
   attachMatch(reservation: AutoRivalryReservation, matchId: string): Promise<boolean>
+  isAttached(matchId: string, whiteVersionId: string, blackVersionId: string): Promise<boolean>
   release(reservation: AutoRivalryReservation, retryAt: Date): Promise<void>
   complete(snapshot: MatchSnapshot, now: Date, policy: typeof AUTO_RIVALRY_POLICY): Promise<void>
 }
@@ -63,5 +64,13 @@ export class AutoRivalryScheduler {
   async onCompletion(snapshot: MatchSnapshot) {
     if (snapshot.origin === 'auto-rivalry' && snapshot.whiteCloudVersionId && snapshot.blackCloudVersionId)
       await this.repository.complete(snapshot, this.now(), AUTO_RIVALRY_POLICY)
+  }
+
+  /** Finish or discard matches left waiting by an interrupted scheduling attempt. */
+  async recoverWaiting(snapshot: MatchSnapshot) {
+    if (snapshot.origin !== 'auto-rivalry' || snapshot.status !== 'waiting' || !snapshot.whiteCloudVersionId || !snapshot.blackCloudVersionId) return
+    if (await this.repository.isAttached(snapshot.id, snapshot.whiteCloudVersionId, snapshot.blackCloudVersionId))
+      await this.matches.readyAutomated(snapshot.id)
+    else await this.matches.cancel(snapshot.id)
   }
 }

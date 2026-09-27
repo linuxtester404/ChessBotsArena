@@ -67,11 +67,11 @@ export class StreamingIntegrationService {
     try {
       const tokens = JSON.parse(await this.encryption.decrypt(Buffer.from(connection.encryptedTokens, 'base64url'), `${ownerId}/${provider}/${connection.externalUserId}`)) as Tokens
       const config = this.provider(provider)
-      const url = provider === 'twitch' ? new URL('https://id.twitch.tv/oauth2/revoke') : new URL('https://id.kick.com/oauth/revoke')
-      if (provider === 'twitch') url.searchParams.set('client_id', config.clientId)
-      url.searchParams.set('token', tokens.refreshToken || tokens.accessToken)
-      if (provider === 'kick') url.searchParams.set('token_hint_type', tokens.refreshToken ? 'refresh_token' : 'access_token')
-      await this.request(url, { method: 'POST', signal: AbortSignal.timeout(3000) })
+      const url = provider === 'twitch' ? 'https://id.twitch.tv/oauth2/revoke' : 'https://id.kick.com/oauth/revoke'
+      const body = new URLSearchParams()
+      if (provider === 'twitch') { body.set('client_id', config.clientId); body.set('token', tokens.accessToken) }
+      else { body.set('token', tokens.refreshToken || tokens.accessToken); body.set('token_hint_type', tokens.refreshToken ? 'refresh_token' : 'access_token') }
+      await this.request(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(3000) })
     } catch { /* Local disconnection remains authoritative if revocation is unavailable. */ }
     await this.repository.deleteConnection(ownerId, provider)
   }

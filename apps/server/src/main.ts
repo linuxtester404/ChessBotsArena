@@ -65,7 +65,11 @@ async function start() {
   if (cloudBots && cloudExecutor && autoRivalry) {
     cloudBots.setAutoRivalryReady(true)
     new CloudBotMatchDriver(matches, cloudBots, cloudExecutor)
-    for (const snapshot of await matchRepository.listAll()) if (snapshot.origin === 'auto-rivalry' && snapshot.status === 'completed') await autoRivalry.onCompletion(snapshot)
+    for (const snapshot of await matchRepository.listAll()) {
+      if (snapshot.origin !== 'auto-rivalry') continue
+      if (snapshot.status === 'completed') await autoRivalry.onCompletion(snapshot)
+      else if (snapshot.status === 'waiting') await autoRivalry.recoverWaiting(snapshot)
+    }
     await matches.resumeAutomatedMatches()
     const scheduleAutoRivalry = setInterval(() => { void autoRivalry.runOnce().catch(() => undefined) }, 30_000); scheduleAutoRivalry.unref?.()
     void autoRivalry.runOnce().catch(() => undefined)

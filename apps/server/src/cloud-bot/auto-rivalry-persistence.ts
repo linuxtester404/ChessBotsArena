@@ -56,6 +56,11 @@ export function createPostgresAutoRivalryRepository(db: Database): AutoRivalryRe
         return true
       })
     },
+    async isAttached(matchId, whiteVersionId, blackVersionId) {
+      const states = await db.select({ versionId: autoRivalryState.cloudBotVersionId, activeMatchId: autoRivalryState.activeMatchId })
+        .from(autoRivalryState).where(inArray(autoRivalryState.cloudBotVersionId, [whiteVersionId, blackVersionId]))
+      return states.length === 2 && states.every((state) => state.activeMatchId === matchId)
+    },
     async release(reservation, retryAt) {
       await db.update(autoRivalryState).set({ leaseToken: null, leaseUntil: null, nextEligibleAt: retryAt, updatedAt: new Date() })
         .where(and(inArray(autoRivalryState.cloudBotVersionId, [reservation.whiteVersionId, reservation.blackVersionId]), eq(autoRivalryState.leaseToken, reservation.token)))

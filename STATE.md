@@ -3,9 +3,19 @@
 ## Current checkpoint
 
 - Branch: `staging-release`
-- Starting committed base: `e7ea35c15de339e7a50b9eccbeeb014aef32dfef` (`release-candidate-final`)
-- Status: final community-expansion mandate in progress; all current work is intentional and uncommitted.
+- Independent audit starting commit: `90420b9f2ec9715674924242ba617f8a433571d8` (`release-candidate-community-expansion`); branch, tag target, and clean tree verified before audit edits.
+- Status: independent final release audit completed on 2026-09-27; application code is ready for production hosting preparation, with the separate hosting/provider/legal gates below still open.
 - Constraints observed: no push, remote change, production deployment, or production database connection.
+
+## Independent final release audit — 2026-09-27
+
+- Audited the approved public, authenticated, Cloud Bot, Auto Rivalry, streaming, spectator, sharing, and support surfaces; identity/session, runner isolation, Local Bot source flow, authoritative matches, matchmaking, rating settlement, public records, tournament persistence, WebSockets, configuration, migrations, logging, HTTP policy, frontend failure states, test quality, and completion markers. This audit independently repeated local public-route responsive checks at 1440/1024/768/390 px with no horizontal overflow and visually inspected mobile Support. Authenticated-route layout retains the earlier synthetic-browser evidence plus current code/tests; no accessibility certification was performed.
+- Fixed a restart race in Auto Rivalry: an automated match persisted as `waiting` before the process stopped is now started only if both durable scheduler rows claim it; an orphan left before scheduler attachment is cancelled. A restart regression covers both crash windows and durable cancellation.
+- Fixed streaming disconnect so Twitch/Kick OAuth revocation tokens are form-encoded POST body fields, never URL query fields. Twitch revokes the access token; Kick retains its refresh-token hint. Regression assertions cover both providers.
+- Non-blocking application scale finding: public read adapters currently load all match/user/rating/event/career rows before applying bounded in-memory pages. Correct query-backed pagination is a later capacity change; do not silently cap the underlying reads and break history.
+- No other confirmed blocking application defect or unfinished approved feature was found in the reviewed code. Hosting/provider gates remain: select and configure production origins, isolated Cloud Bot storage/executor and scheduler, database, backups, monitoring, TLS/DNS, support and streaming providers as desired; run real deployment smoke and restore drills. Legal/policy gates remain final public text, contacts, retention, age/consent, moderation, and policy decisions.
+- Final post-fix validation: 396 tests passed (web 104, server 192, runner 56, bot API 34, chess core 5, protocol 5). Streaming and Auto Rivalry focused regressions also passed (9 tests). Full workspace typecheck passed; production build with exact documented staging origins passed; production dependency audit found no known vulnerabilities; offline Drizzle snapshot check passed with `DATABASE_URL` absent. `git diff --check` passed.
+- Readiness classification: application coding complete and zero known application blockers; production hosting itself still requires the separate operational and legal gates above. No production infrastructure was contacted, and no push or deployment occurred.
 
 ## Post-release expansion — Stage 1: local V1 versus V2 Test Room
 
@@ -48,16 +58,16 @@
 ## Current security and validation evidence
 
 - No production database was contacted; Drizzle migrations were generated offline.
-- Full current-working-tree checks passed: typecheck; all 395 workspace tests; build with exact approved staging origins as build-time values; production dependency audit with no known vulnerabilities; offline Drizzle snapshot check with `DATABASE_URL` removed; and `git diff --check`.
-- Test counts: web 104, server 191, runner 56, bot API 34, chess core 5, protocol 5; total 395.
+- Full current-working-tree checks passed: typecheck; all 396 workspace tests; build with exact approved staging origins as build-time values; production dependency audit with no known vulnerabilities; offline Drizzle snapshot check with `DATABASE_URL` removed; and `git diff --check`.
+- Test counts: web 104, server 192, runner 56, bot API 34, chess core 5, protocol 5; total 396.
 - Browser responsive review used synthetic local data only. Help, Streamer, Dashboard, Test Room, Cloud Bot, and Support were checked at 1440, 1024, 768, and 390 px; no horizontal overflow remains. Failure and status semantics were checked in the new flows. This was a manual review, not an automated accessibility certification.
 
 ## Final validation
 
 - `corepack pnpm typecheck`: passed across all workspace packages.
-- `corepack pnpm test`: 395 passed.
+- `corepack pnpm test`: 396 passed.
   - web: 104
-  - server: 191
+  - server: 192
   - runner: 56
   - bot API: 34
   - chess core: 5
@@ -71,6 +81,6 @@
 
 ## Next exact task
 
-1. Review the complete final diff and verify no secret, source blob, or unexpected generated file is included.
-2. Rerun `git diff --check`, stage the intended Phase 9/community-expansion changes, create the requested local commit and annotated tag, then verify clean status.
-3. Do not push or deploy. Production hosting/legal/secret provisioning and production smoke remain separate release gates; do not start another product phase.
+1. Begin production hosting/provider preparation without changing the validated application scope.
+2. Complete legal decisions, deployment smoke, monitoring, backup/restore, and provider configuration before launch.
+3. Do not push or deploy without explicit authorization.
