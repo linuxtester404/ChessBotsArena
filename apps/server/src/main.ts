@@ -10,7 +10,8 @@ import { createPostgresMatchRepository } from './match/persistence'
 import { createPostgresMatchmakingRepository } from './match/matchmaking'
 import { createCompetitiveService } from './competitive/service'
 import { createPublicReadService } from './public/service'
-import { careerStats, ratingEvents, ratingProfiles, seasonStats } from './identity/schema'
+import { createPostgresPublicQueries } from './public/postgres'
+import { ratingEvents } from './identity/schema'
 import { TournamentService } from './tournament/service'
 import { createPostgresTournamentRepository } from './tournament/persistence'
 import { readServerConfig } from './config'
@@ -40,13 +41,8 @@ const recovery = createRecoveryService(store)
 const matchRepository = createPostgresMatchRepository(database.db)
 const competitive = createCompetitiveService(database.db)
 const publicReads = createPublicReadService({
-  listMatches: () => matchRepository.listAll(),
-  listUsers: async () => (await listPublicUsers(database.db)).map((row) => ({ userId: row.userId, username: row.username, botName: row.botName, status: row.status })),
-  listRatings: async () => (await database.db.select().from(ratingProfiles)).map((row: any) => ({ userId: row.userId, pool: row.pool, rating: row.rating, matches: row.matches, wins: row.wins, draws: row.draws, losses: row.losses, lastRatedAt: row.lastRatedAt ? new Date(row.lastRatedAt) : null })),
-  listRatingEvents: async () => (await database.db.select().from(ratingEvents)).map((row: any) => ({ matchId: row.matchId, userId: row.userId, pool: row.pool, before: row.before, after: row.after, delta: row.delta })),
-  listCareerStats: async () => (await database.db.select().from(careerStats)).map((row: any) => ({ userId: row.userId, matches: row.matches, wins: row.wins, draws: row.draws, losses: row.losses })),
+  queries: createPostgresPublicQueries(database.db),
   currentSeason: async () => { const row = await competitive.currentSeason(); return row ? { id: row.id, name: row.name, startsAt: new Date(row.startsAt), endsAt: new Date(row.endsAt), status: row.status } : null },
-  listSeasonStats: async (seasonId) => (await database.db.select().from(seasonStats)).filter((row: any) => row.seasonId === seasonId).map((row: any) => ({ seasonId: row.seasonId, userId: row.userId, pool: row.pool, matches: row.matches, wins: row.wins, draws: row.draws, losses: row.losses })),
 })
 async function start() {
   let publicUsers = await listPublicUsers(database.db)

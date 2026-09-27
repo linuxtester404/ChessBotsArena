@@ -108,7 +108,7 @@ export function createPostgresMatchRepository(db: Database): MatchRepository {
   }
 }
 
-function fromRows(row: any, moves: any[]): MatchSnapshot {
+export function fromRows(row: any, moves: any[]): MatchSnapshot {
   return {
     id: row.id, whiteId: row.whiteUserId, blackId: row.blackUserId, initialFen: row.initialFen ?? START_FEN, mode: row.mode ?? 'unranked', ratingPool: row.ratingPool ?? null, ...(row.origin === 'auto-rivalry' ? { origin: 'auto-rivalry' as const, whiteCloudVersionId: row.whiteCloudVersionId ?? null, blackCloudVersionId: row.blackCloudVersionId ?? null } : {}), fen: row.fen, status: row.status,
     result: row.result, reason: row.reason, sequence: row.sequence, clocks: row.clocks as { white: number; black: number },

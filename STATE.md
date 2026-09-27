@@ -12,7 +12,8 @@
 - Audited the approved public, authenticated, Cloud Bot, Auto Rivalry, streaming, spectator, sharing, and support surfaces; identity/session, runner isolation, Local Bot source flow, authoritative matches, matchmaking, rating settlement, public records, tournament persistence, WebSockets, configuration, migrations, logging, HTTP policy, frontend failure states, test quality, and completion markers. This audit independently repeated local public-route responsive checks at 1440/1024/768/390 px with no horizontal overflow and visually inspected mobile Support. Authenticated-route layout retains the earlier synthetic-browser evidence plus current code/tests; no accessibility certification was performed.
 - Fixed a restart race in Auto Rivalry: an automated match persisted as `waiting` before the process stopped is now started only if both durable scheduler rows claim it; an orphan left before scheduler attachment is cancelled. A restart regression covers both crash windows and durable cancellation.
 - Fixed streaming disconnect so Twitch/Kick OAuth revocation tokens are form-encoded POST body fields, never URL query fields. Twitch revokes the access token; Kick retains its refresh-token hint. Regression assertions cover both providers.
-- Non-blocking application scale finding: public read adapters currently load all match/user/rating/event/career rows before applying bounded in-memory pages. Correct query-backed pagination is a later capacity change; do not silently cap the underlying reads and break history.
+- Resolved the public-read pagination scale finding: history and leaderboard pages now apply filters, stable ordering, and bounds in PostgreSQL. Bot profile recent matches use a ten-row ranked query; detail and profile supporting records use match- or owner-scoped queries. The public service no longer has a load-all source fallback. Existing indexes support the primary query patterns; no schema or migration change was needed.
+- Pagination regression coverage includes first, middle, partial-final, and empty pages; stable rating/match/user tie order; deleted and ineligible leaderboard rows; bounded query arguments; and the existing private-match and replay checks. Focused public-read tests passed 5/5. Full workspace validation passed with 398 tests (web 104, server 194, runner 56, bot API 34, chess core 5, protocol 5), typecheck, production build with documented staging origins, production dependency audit with no known vulnerabilities, and `git diff --check`. No production database was contacted.
 - No other confirmed blocking application defect or unfinished approved feature was found in the reviewed code. Hosting/provider gates remain: select and configure production origins, isolated Cloud Bot storage/executor and scheduler, database, backups, monitoring, TLS/DNS, support and streaming providers as desired; run real deployment smoke and restore drills. Legal/policy gates remain final public text, contacts, retention, age/consent, moderation, and policy decisions.
 - Final post-fix validation: 396 tests passed (web 104, server 192, runner 56, bot API 34, chess core 5, protocol 5). Streaming and Auto Rivalry focused regressions also passed (9 tests). Full workspace typecheck passed; production build with exact documented staging origins passed; production dependency audit found no known vulnerabilities; offline Drizzle snapshot check passed with `DATABASE_URL` absent. `git diff --check` passed.
 - Readiness classification: application coding complete and zero known application blockers; production hosting itself still requires the separate operational and legal gates above. No production infrastructure was contacted, and no push or deployment occurred.
@@ -58,16 +59,16 @@
 ## Current security and validation evidence
 
 - No production database was contacted; Drizzle migrations were generated offline.
-- Full current-working-tree checks passed: typecheck; all 396 workspace tests; build with exact approved staging origins as build-time values; production dependency audit with no known vulnerabilities; offline Drizzle snapshot check with `DATABASE_URL` removed; and `git diff --check`.
-- Test counts: web 104, server 192, runner 56, bot API 34, chess core 5, protocol 5; total 396.
+- Full current-working-tree checks passed: typecheck; all 398 workspace tests; build with exact approved staging origins as build-time values; production dependency audit with no known vulnerabilities; and `git diff --check`. The prior offline Drizzle snapshot check remains valid because this change adds no schema or migration.
+- Test counts: web 104, server 194, runner 56, bot API 34, chess core 5, protocol 5; total 398.
 - Browser responsive review used synthetic local data only. Help, Streamer, Dashboard, Test Room, Cloud Bot, and Support were checked at 1440, 1024, 768, and 390 px; no horizontal overflow remains. Failure and status semantics were checked in the new flows. This was a manual review, not an automated accessibility certification.
 
 ## Final validation
 
 - `corepack pnpm typecheck`: passed across all workspace packages.
-- `corepack pnpm test`: 396 passed.
+- `corepack pnpm test`: 398 passed.
   - web: 104
-  - server: 192
+  - server: 194
   - runner: 56
   - bot API: 34
   - chess core: 5
@@ -75,7 +76,7 @@
 - `corepack pnpm build`: passed with exact approved staging origins supplied as build-time values.
 - `corepack pnpm audit --prod --audit-level high`: no known vulnerabilities.
 - Production dependency audit: no known vulnerabilities.
-- Offline Drizzle snapshot check: passed with `DATABASE_URL` absent; no database connection was made.
+- Offline Drizzle snapshot check: previously passed with `DATABASE_URL` absent; no new check needed because this change adds no schema or migration. No database connection was made.
 - Responsive browser smoke: passed for Help, Streamer, Dashboard, Test Room, Cloud Bot, and Support at 1440, 1024, 768, and 390 px; no horizontal overflow. Manual accessibility review only.
 - `git diff --check`: passed before final review; rerun after documentation updates and before commit.
 
