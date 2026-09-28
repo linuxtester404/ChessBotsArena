@@ -77,7 +77,7 @@ async function start() {
   const tournaments = new TournamentService(matches, () => publicUsers, undefined, createPostgresTournamentRepository(database.db))
   await tournaments.restoreAll()
   const retryTournamentProgress = setInterval(() => { void tournaments.reconcileCompleted().catch(() => undefined) }, 30_000); retryTournamentProgress.unref?.()
-  const app = createApp({ appOrigin: config.appOrigin, production: config.environment === 'production', crossSiteCookies: config.crossSiteCookies, logLevel: config.logLevel, readiness: database.ready, registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, cloudBots,
+  const app = createApp({ appOrigin: config.appOrigin, production: config.environment === 'production', stagingTournamentOperatorToken: config.stagingTournamentOperatorEnabled ? config.stagingTournamentOperatorToken : null, crossSiteCookies: config.crossSiteCookies, logLevel: config.logLevel, readiness: database.ready, registration, session, loginRateLimiter, recovery, recoveryRateLimiter, matches, matchmaking, competitive, publicReads, tournaments, cloudBots,
     autoRivalrySummary: async (userId) => {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
       const completed = (await matchRepository.listAll()).filter((match) => match.origin === 'auto-rivalry' && match.status === 'completed' && match.completedAt && new Date(match.completedAt) >= since && (match.whiteId === userId || match.blackId === userId))

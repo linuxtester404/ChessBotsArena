@@ -1,5 +1,8 @@
 export type ServerConfig = {
   environment: 'development' | 'test' | 'production'
+  deploymentTier: 'staging' | 'production' | null
+  stagingTournamentOperatorEnabled: boolean
+  stagingTournamentOperatorToken: string | null
   appOrigin: string
   runnerOrigin: string | null
   crossSiteCookies: boolean
@@ -22,6 +25,15 @@ export function readServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const environment = env.NODE_ENV ?? 'development'
   if (!['development', 'test', 'production'].includes(environment)) throw new Error('NODE_ENV is invalid')
   const production = environment === 'production'
+  const deploymentTier = env.CBA_DEPLOYMENT_TIER
+  if (deploymentTier !== undefined && deploymentTier !== 'staging' && deploymentTier !== 'production') throw new Error('CBA_DEPLOYMENT_TIER is invalid')
+  const operatorEnabledValue = env.CBA_STAGING_TOURNAMENT_OPERATOR_ENABLED
+  if (operatorEnabledValue !== undefined && operatorEnabledValue !== 'true' && operatorEnabledValue !== 'false') throw new Error('CBA_STAGING_TOURNAMENT_OPERATOR_ENABLED is invalid')
+  const stagingTournamentOperatorEnabled = operatorEnabledValue === 'true'
+  const stagingTournamentOperatorToken = env.CBA_STAGING_TOURNAMENT_OPERATOR_TOKEN ?? null
+  if (stagingTournamentOperatorEnabled && (deploymentTier !== 'staging' || env.CBA_APP_ORIGIN !== 'https://staging.chessbotsarena.com' || !stagingTournamentOperatorToken || !/^[A-Za-z0-9_-]{43}$/.test(stagingTournamentOperatorToken) || Buffer.from(stagingTournamentOperatorToken, 'base64url').length !== 32)) {
+    throw new Error('The staging tournament operator requires the staging deployment tier, exact staging origin, and a 32-byte token')
+  }
   const crossSiteCookies = env.CBA_CROSS_SITE_COOKIES === 'true'
   if (env.CBA_CROSS_SITE_COOKIES !== undefined && env.CBA_CROSS_SITE_COOKIES !== 'true' && env.CBA_CROSS_SITE_COOKIES !== 'false') throw new Error('CBA_CROSS_SITE_COOKIES is invalid')
   if (crossSiteCookies && !production) throw new Error('CBA_CROSS_SITE_COOKIES requires production')
@@ -42,5 +54,5 @@ export function readServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   if (env.CBA_TRUST_PROXY && env.CBA_TRUST_PROXY !== 'false') throw new Error('Trust proxy requires an approved deployment topology')
   const logLevel = env.CBA_LOG_LEVEL ?? (production ? 'info' : 'silent')
   if (!['silent', 'error', 'info'].includes(logLevel)) throw new Error('CBA_LOG_LEVEL is invalid')
-  return { environment: environment as ServerConfig['environment'], appOrigin: appOrigin.origin, runnerOrigin: runnerOrigin?.origin ?? null, crossSiteCookies, databaseUrl, port, host, logLevel: logLevel as ServerConfig['logLevel'] }
+  return { environment: environment as ServerConfig['environment'], deploymentTier: deploymentTier ?? null, stagingTournamentOperatorEnabled, stagingTournamentOperatorToken: stagingTournamentOperatorEnabled ? stagingTournamentOperatorToken : null, appOrigin: appOrigin.origin, runnerOrigin: runnerOrigin?.origin ?? null, crossSiteCookies, databaseUrl, port, host, logLevel: logLevel as ServerConfig['logLevel'] }
 }

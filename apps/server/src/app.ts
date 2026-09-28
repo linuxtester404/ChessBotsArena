@@ -1,4 +1,5 @@
 import cookie from '@fastify/cookie'
+import { timingSafeEqual } from 'node:crypto'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { PENDING_REGISTRATION_LIFETIME_MS, RegistrationError } from './identity/registration'
 import { PENDING_RECOVERY_LIFETIME_MS, RecoveryError } from './identity/recovery'
@@ -47,6 +48,7 @@ export interface RecoveryRateLimiter { allow(ip: string): Promise<boolean> }
 export function createApp(options: {
   appOrigin: string
   production?: boolean
+  stagingTournamentOperatorToken?: string | null
   crossSiteCookies?: boolean
   logLevel?: 'silent' | 'error' | 'info'
   readiness?: () => Promise<void>
@@ -421,6 +423,56 @@ export function createApp(options: {
     try { return options.tournaments.detail(request.params.tournamentId) } catch (error) { if (error instanceof TournamentError) return reply.code(404).send({ error: 'not_found' }); throw error }
   })
 
+  // These routes exist only when startup configuration explicitly identifies
+  // the staging tier, exact staging origin, enabled flag, and a valid secret.
+  // They are operational controls, never part of the player-facing API.
+  const operatorToken = options.stagingTournamentOperatorToken
+  if (operatorToken && options.appOrigin === 'https://staging.chessbotsarena.com') {
+    const authorizeOperator = (request: FastifyRequest, reply: FastifyReply) => {
+      reply.headers(noStore)
+      const origin = request.headers.origin
+      if (origin && origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
+      const authorization = request.headers.authorization
+      const supplied = authorization?.startsWith('Bearer ') ? authorization.slice(7) : ''
+      const expectedBytes = Buffer.from(operatorToken, 'base64url')
+      const suppliedBytes = /^[A-Za-z0-9_-]{43}$/.test(supplied) ? Buffer.from(supplied, 'base64url') : Buffer.alloc(0)
+      if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes.length === expectedBytes.length ? suppliedBytes : Buffer.alloc(expectedBytes.length), expectedBytes)) {
+        return reply.code(401).send({ error: 'unauthorized' })
+      }
+    }
+    app.post('/operator/staging/tournaments', async (request, reply) => {
+      const rejected = authorizeOperator(request, reply); if (rejected) return rejected
+      const body = request.body
+      if (!isStagingTournamentBody(body)) return reply.code(400).send({ error: 'invalid_request' })
+      if (!options.tournaments) return reply.code(503).send({ error: 'unavailable' })
+      try {
+        const event = await options.tournaments.create({ ...body, maxParticipants: 2, swissRounds: 1, knockoutSize: 2 })
+        return reply.code(201).send(event)
+      } catch (error) {
+        if (error instanceof TournamentError) return reply.code(400).send({ error: error.code })
+        throw error
+      }
+    })
+    app.post<{ Params: { tournamentId: string } }>('/operator/staging/tournaments/:tournamentId/open-registration', async (request, reply) => {
+      const rejected = authorizeOperator(request, reply); if (rejected) return rejected
+      if (!/^[0-9a-f-]{36}$/i.test(request.params.tournamentId)) return reply.code(404).send({ error: 'not_found' })
+      if (!options.tournaments) return reply.code(503).send({ error: 'unavailable' })
+      try { return await options.tournaments.openRegistration(request.params.tournamentId) } catch (error) {
+        if (error instanceof TournamentError) return reply.code(error.code === 'not_found' ? 404 : 409).send({ error: error.code })
+        throw error
+      }
+    })
+    app.post<{ Params: { tournamentId: string } }>('/operator/staging/tournaments/:tournamentId/start', async (request, reply) => {
+      const rejected = authorizeOperator(request, reply); if (rejected) return rejected
+      if (!/^[0-9a-f-]{36}$/i.test(request.params.tournamentId)) return reply.code(404).send({ error: 'not_found' })
+      if (!options.tournaments) return reply.code(503).send({ error: 'unavailable' })
+      try { return await options.tournaments.start(request.params.tournamentId) } catch (error) {
+        if (error instanceof TournamentError) return reply.code(error.code === 'not_found' ? 404 : 409).send({ error: error.code })
+        throw error
+      }
+    })
+  }
+
   app.post<{ Params: { tournamentId: string } }>('/tournaments/:tournamentId/register', async (request, reply) => {
     if (request.headers.origin !== options.appOrigin) return reply.code(403).send({ error: 'forbidden' })
     reply.headers(noStore)
@@ -499,6 +551,14 @@ function isRecoveryBody(body: unknown): body is { recoveryKey: string } {
 }
 function isTournamentRegistrationBody(body: unknown): body is { declaredVersion: string; sourceFingerprint: string } {
   return typeof body === 'object' && body !== null && typeof (body as { declaredVersion?: unknown }).declaredVersion === 'string' && typeof (body as { sourceFingerprint?: unknown }).sourceFingerprint === 'string'
+}
+function isStagingTournamentBody(body: unknown): body is { name: string; description: string; ratingPool: 'blitz' | 'rapid' | 'long'; maxParticipants: 2; swissRounds: 1; knockoutSize: 2 } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false
+  const value = body as Record<string, unknown>
+  return Object.keys(value).length === 3 && Object.keys(value).every((key) => ['name', 'description', 'ratingPool'].includes(key)) &&
+    typeof value.name === 'string' && value.name.trim().length > 0 && value.name.length <= 80 &&
+    typeof value.description === 'string' && value.description.length <= 500 &&
+    (value.ratingPool === 'blitz' || value.ratingPool === 'rapid' || value.ratingPool === 'long')
 }
 function isPredictionBody(body: unknown): body is { prediction: 'white' | 'black' } {
   return typeof body === 'object' && body !== null && Object.keys(body).length === 1 && ((body as { prediction?: unknown }).prediction === 'white' || (body as { prediction?: unknown }).prediction === 'black')
